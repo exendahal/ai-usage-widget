@@ -88,8 +88,12 @@ public sealed class App : Application
             var loginItem = new NativeMenuItem("Start at login") { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = StartAtLogin.IsEnabled() };
             loginItem.Click += (_, _) =>
             {
-                StartAtLogin.Set(!StartAtLogin.IsEnabled());
-                loginItem.IsChecked = StartAtLogin.IsEnabled();
+                // The analyzer does not carry the outer platform check into a lambda.
+                if (OperatingSystem.IsWindows())
+                {
+                    StartAtLogin.Set(!StartAtLogin.IsEnabled());
+                    loginItem.IsChecked = StartAtLogin.IsEnabled();
+                }
             };
             _Tray.Menu.Items.Add(loginItem);
         }
