@@ -1,0 +1,215 @@
+// Spike: Windows 11 taskbar-corner pill + status icon (TrayIcon), fed by Claude Code's /usage command.
+// Args: --parent (Q3 option a), --tray-only, --selftest.
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+
+namespace Hosts;
+
+public static class Program
+{
+    /// <summary>
+    /// Starts the Avalonia app without a main window, or runs the parser self-check.
+    /// </summary>
+    /// <param name="args">Command-line arguments.</param>
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        if (args.Contains("--selftest"))
+        {
+            ClaudeCodeUsageSource.SelfTest();
+            return;
+        }
+
+        AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+}
+
+public sealed class App : Application
+{
+    #region Constants
+
+    // Each refresh starts Claude Code (~3 s); the countdown runs locally in between (FR-7).
+    // ponytail: fixed 2 min, make it the FR-9 setting with idle/battery back-off in M1.
+    private static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
+
+    #endregion
+
+    #region Variables
+
+    private readonly TrayIcon _Tray = new();
+    private readonly NativeMenuItem _SessionItem = new() { IsEnabled = false };
+    private readonly NativeMenuItem _WeeklyItem = new() { IsEnabled = false };
+    private UsageSnapshot _Usage = UsageSnapshot.Failed("Loading…");
+    private DateTime? _UpdatedAt;
+
+    // Windows are created in OnFrameworkInitializationCompleted: one built in a field initializer exists before
+    // Avalonia's input services and draws but never receives clicks.
+    private Window _Pill = null!;
+    private bool _Refreshing;
+
+    #endregion
+
+    #region Methods
+
+    /// <summary>
+    /// Loads the Fluent theme, following the system light/dark setting.
+    /// </summary>
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+        RequestedThemeVariant = ThemeVariant.Default;
+    }
+
+    /// <summary>
+    /// Creates the tray icon, the taskbar pill and the refresh timers.
+    /// </summary>
+    public override void OnFrameworkInitializationCompleted()
+    {
+        var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        var refreshItem = new NativeMenuItem("Refresh now");
+        var exitItem = new NativeMenuItem("Exit");
+        refreshItem.Click += async (_, _) => await RefreshAsync();
+        exitItem.Click += (_, _) => lifetime.Shutdown();
+
+        _Tray.Menu = new NativeMenu { Items = { _SessionItem, _WeeklyItem, new NativeMenuItemSeparator(), refreshItem } };
+
+        _Tray.Menu.Items.Add(exitItem);
+        TrayIcon.SetIcons(this, new TrayIcons { _Tray });
+
+        _Pill = new Window
+        {
+            SystemDecorations = SystemDecorations.None,
+            Background = Brushes.Transparent,
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Topmost = true,
+            CanResize = false,
+            SizeToContent = SizeToContent.WidthAndHeight,
+        };
+        _Tray.Clicked += (_, _) => _Pill.IsVisible = !_Pill.IsVisible;
+
+        Render();
+
+        bool trayOnly = lifetime.Args?.Contains("--tray-only") ?? false;
+        if (!trayOnly && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            new WinTaskbarHost(_Pill, lifetime.Args?.Contains("--parent") ?? false).Start();
+        }
+
+        DispatcherTimer.Run(() => { Render(); return true; }, RENDER_INTERVAL);
+        DispatcherTimer.Run(() => { _ = RefreshAsync(); return true; }, REFRESH_INTERVAL);
+        _ = RefreshAsync();
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Reads fresh figures from Claude Code and redraws. Skips if a read is already running.
+    /// </summary>
+    private async Task RefreshAsync()
+    {
+        if (_Refreshing)
+        {
+            return;
+        }
+
+        _Refreshing = true;
+        try
+        {
+            _Usage = await ClaudeCodeUsageSource.ReadAsync(CancellationToken.None);
+            if (_Usage.Problem is null)
+            {
+                _UpdatedAt = DateTime.Now;
+            }
+
+            Render();
+        }
+        finally
+        {
+            _Refreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Formats the time left until a reset, such as "2h 14m".
+    /// </summary>
+    /// <param name="resetsAt">Local reset time.</param>
+    public static string FormatLeft(DateTime resetsAt)
+    {
+        TimeSpan left = resetsAt - DateTime.Now;
+        if (left < TimeSpan.Zero)
+        {
+            return "now";
+        }
+
+        return left.TotalDays >= 1 ? $"{(int)left.TotalDays}d {left.Hours}h" : $"{(int)left.TotalHours}h {left.Minutes:00}m";
+    }
+
+    /// <summary>
+    /// Redraws the pill and the tray icon from the current figures.
+    /// </summary>
+    private void Render()
+    {
+        IBrush foreground = ActualThemeVariant == ThemeVariant.Dark ? Brushes.White : Brushes.Black;
+        string? problem = _Usage.Problem;
+
+        // A session reset that has passed means the figure is stale until the next read; never show it as current (FR-6).
+        if ((problem is null) && (_Usage.SessionResetsAt != DateTime.MinValue) && (_Usage.SessionResetsAt < DateTime.Now))
+        {
+            problem = "Updating…";
+            _ = RefreshAsync();
+        }
+
+        // Error states show an empty grey ring and no number.
+        double percent = problem is null ? _Usage.SessionPercent : 0;
+        string percentText = problem is null ? $"{_Usage.SessionPercent:0}%" : "—";
+        string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? "" : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
+        string weekly = (problem is null) && (_Usage.WeeklyPercent is double w)
+            ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
+            : "Week —";
+
+        _Tray.Icon = RingView.RenderIcon(percent, problem is null, foreground);
+        _Tray.ToolTipText = $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
+        _SessionItem.Header = $"Session {percentText} · {resets}";
+        _WeeklyItem.Header = weekly;
+
+        _Pill.Content = new Border
+        {
+            Padding = new Thickness(6, 2),
+            CornerRadius = new CornerRadius(6),
+            Background = new SolidColorBrush(Color.Parse("#01000000")),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    RingView.Create(24, percent, false, foreground),
+                    new StackPanel
+                    {
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock { Text = percentText, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = foreground },
+                            new TextBlock { Text = resets, FontSize = 11, Foreground = foreground, Opacity = 0.8 },
+                        },
+                    },
+                },
+            },
+        };
+        ToolTip.SetTip(_Pill, $"Session {percentText} · {resets}\n{weekly}");
+    }
+
+    #endregion
+}
+
