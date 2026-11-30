@@ -83,6 +83,17 @@ public sealed class App : Application
 
         _Tray.Menu = new NativeMenu { Items = { _SessionItem, _WeeklyItem, new NativeMenuItemSeparator(), refreshItem } };
 
+        if (OperatingSystem.IsWindows())
+        {
+            var loginItem = new NativeMenuItem("Start at login") { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = StartAtLogin.IsEnabled() };
+            loginItem.Click += (_, _) =>
+            {
+                StartAtLogin.Set(!StartAtLogin.IsEnabled());
+                loginItem.IsChecked = StartAtLogin.IsEnabled();
+            };
+            _Tray.Menu.Items.Add(loginItem);
+        }
+
         _Tray.Menu.Items.Add(exitItem);
         TrayIcon.SetIcons(this, new TrayIcons { _Tray });
 
