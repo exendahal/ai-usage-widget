@@ -1,12 +1,12 @@
 # Claude Usage Widget
 
-See your Claude plan usage at a glance, right on the Windows taskbar, without opening Claude.
+See your Claude plan usage at a glance, on your taskbar or menu bar, without opening Claude. Runs on Windows, macOS and Linux.
 
 ![Usage card open above the taskbar pill](docs/overview.png)
 
 ## What it shows
 
-**The pill** sits in the taskbar next to the tray icons. It shows how much of your current five-hour session you have used and when it resets.
+**The pill** (Windows 11) sits in the taskbar next to the tray icons. It shows how much of your current five-hour session you have used and when it resets.
 
 ![Taskbar pill](docs/pill.png)
 
@@ -21,7 +21,20 @@ See your Claude plan usage at a glance, right on the Windows taskbar, without op
 
 Close it with Esc, by clicking anywhere else, or by clicking the pill again.
 
-**The tray icon** shows the same ring. Right-click it for the figures, Refresh now, Start at login and Exit.
+**The tray or menu bar icon** shows the same ring with the session percentage inside. Its menu lists the session and weekly figures, with Refresh now and Exit (plus Start at login on Windows).
+
+## Platforms
+
+| Platform | What you get |
+| --- | --- |
+| Windows 11 | Taskbar pill, usage card, tray icon and Start at login |
+| Windows 10 | Tray icon and usage card |
+| macOS | Menu bar icon with the figures in its menu |
+| Linux | Panel status icon with the figures in its menu |
+
+On Linux the icon needs a panel that shows status icons. KDE Plasma and most desktops do; on GNOME, turn on the AppIndicator extension (Ubuntu has it on by default).
+
+macOS and Linux builds are new and not yet tested on real machines. Please open an issue if something doesn't look right.
 
 ## How it gets your usage
 
@@ -45,9 +58,13 @@ If the widget can't read your usage, it says so instead of showing an old or gue
 
 ## Requirements
 
-- Windows 11. On Windows 10 only the tray icon is shown.
+- Windows 10 or 11, macOS, or Linux (x64; Windows and macOS also on Arm).
 - Claude Code installed and signed in with a Pro, Max or Team plan.
+
+## Download
+
+Each build produces a package for Windows (x64, Arm64), macOS (Intel, Apple silicon) and Linux (x64). Tagged versions are attached to the [Releases](https://github.com/exendahal/claude-usage-widget/releases) page.
 
 ## Status
 
-Early preview. Windows only for now; macOS and Linux are planned.
+Early preview. Windows has the full experience; on macOS and Linux the menu bar and panel icon come first, with a native look for each planned.
