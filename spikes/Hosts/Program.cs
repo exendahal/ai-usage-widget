@@ -54,6 +54,7 @@ public sealed class App : Application
     // Windows are created in OnFrameworkInitializationCompleted: one built in a field initializer exists before
     // Avalonia's input services and draws but never receives clicks.
     private Window _Pill = null!;
+    private UsageFlyout _Flyout = null!;
     private bool _Refreshing;
 
     #endregion
@@ -95,8 +96,11 @@ public sealed class App : Application
             Topmost = true,
             CanResize = false,
             SizeToContent = SizeToContent.WidthAndHeight,
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
-        _Tray.Clicked += (_, _) => _Pill.IsVisible = !_Pill.IsVisible;
+        _Flyout = new UsageFlyout(RefreshAsync);
+        _Pill.PointerPressed += (_, _) => _Flyout.Toggle(PillRect(), _Usage, _UpdatedAt);
+        _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), _Usage, _UpdatedAt);
 
         Render();
 
@@ -138,6 +142,23 @@ public sealed class App : Application
         {
             _Refreshing = false;
         }
+    }
+
+    /// <summary>
+    /// Returns the pill's screen rectangle in physical pixels, used to anchor the card.
+    /// </summary>
+    private PixelRect PillRect()
+    {
+        return new PixelRect(_Pill.Position, PixelSize.FromSize(_Pill.ClientSize, _Pill.RenderScaling));
+    }
+
+    /// <summary>
+    /// Returns the bottom-right corner of the primary screen's work area, where the tray sits on most setups.
+    /// </summary>
+    private PixelRect TrayCorner()
+    {
+        PixelRect work = _Pill.Screens.Primary?.WorkingArea ?? new PixelRect(0, 0, 1920, 1040);
+        return new PixelRect(work.Right - 1, work.Bottom, 1, 1);
     }
 
     /// <summary>
@@ -208,6 +229,11 @@ public sealed class App : Application
             },
         };
         ToolTip.SetTip(_Pill, $"Session {percentText} · {resets}\n{weekly}");
+
+        if (_Flyout?.IsVisible == true)
+        {
+            _Flyout.Update(_Usage, _UpdatedAt);
+        }
     }
 
     #endregion
