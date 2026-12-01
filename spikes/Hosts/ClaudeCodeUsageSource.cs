@@ -16,6 +16,11 @@ public sealed record UsageSnapshot(double SessionPercent, DateTime SessionResets
     /// </summary>
     /// <param name="problem">Short text for the pill, such as "Not signed in".</param>
     public static UsageSnapshot Failed(string problem) => new(0, DateTime.MinValue, null, null, problem);
+
+    /// <summary>
+    /// Placeholder before the first read. Compared by reference: it is a wait, not a problem to warn about.
+    /// </summary>
+    public static readonly UsageSnapshot Loading = Failed("Loading…");
 }
 
 /// <summary>
@@ -45,7 +50,7 @@ public static class ClaudeCodeUsageSource
     /// <param name="cancellationToken">Cancels the run.</param>
     public static async Task<UsageSnapshot> ReadAsync(CancellationToken cancellationToken)
     {
-        var info = new ProcessStartInfo("claude")
+        var info = new ProcessStartInfo(FindClaude(out string? path))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -61,6 +66,12 @@ public static class ClaudeCodeUsageSource
         foreach (string arg in new[] { "-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config" })
         {
             info.ArgumentList.Add(arg);
+        }
+
+        if (path is not null)
+        {
+            // An npm-installed claude starts node through env, so node's folder must be on the child's PATH too.
+            info.Environment["PATH"] = path;
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -89,6 +100,26 @@ public static class ClaudeCodeUsageSource
         {
             process?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Finds the claude executable. Apps started from the macOS Dock or a Linux launcher get a short system PATH
+    /// without the folders Claude Code installs into, so those are searched as well.
+    /// </summary>
+    /// <param name="path">PATH for the child process with those folders added; null on Windows.</param>
+    private static string FindClaude(out string? path)
+    {
+        path = null;
+        if (OperatingSystem.IsWindows())
+        {
+            return "claude";
+        }
+
+        // ponytail: fixed list of common install folders; add nvm/asdf shims if users report "Install Claude Code".
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string[] extra = { $"{home}/.local/bin", $"{home}/.claude/local", "/opt/homebrew/bin", "/usr/local/bin" };
+        path = string.Join(':', extra.Append(Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin"));
+        return path.Split(':').Select(dir => Path.Combine(dir, "claude")).FirstOrDefault(File.Exists) ?? "claude";
     }
 
     /// <summary>

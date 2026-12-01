@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -9,22 +10,25 @@ using Avalonia.Styling;
 namespace Hosts;
 
 /// <summary>
-/// The card that opens from the pill: session and weekly limits with reset times (design A flyout).
-/// Closes on Esc, click-away or a second click on the pill.
+/// The card that opens from the pill or status icon: session and weekly limits with reset times, or what to do
+/// when usage can't be read. Closes on Esc, click-away or a second click on the pill.
 /// </summary>
 public sealed class UsageFlyout : Window
 {
     #region Constants
 
+    public const string SETTINGS_URL = "https://claude.ai/settings/usage";
+    public const string SIGN_IN_COMMAND = "claude";
     private const double CARD_WIDTH = 300;
     private const int GAP_PX = 8;
-    private const string SETTINGS_URL = "https://claude.ai/settings/usage";
+    private const string REFRESH_ICON = "M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5";
 
     #endregion
 
     #region Variables
 
     private readonly Func<Task> _Refresh;
+    private readonly Action _Quit;
     private DateTime _HiddenAt;
 
     #endregion
@@ -34,10 +38,12 @@ public sealed class UsageFlyout : Window
     /// <summary>
     /// Creates the card, hidden.
     /// </summary>
-    /// <param name="refresh">Called by the card's Refresh button.</param>
-    public UsageFlyout(Func<Task> refresh)
+    /// <param name="refresh">Called by the card's Refresh and Check now buttons.</param>
+    /// <param name="quit">Called by Quit in the card's menu, used on macOS where the status item has no menu.</param>
+    public UsageFlyout(Func<Task> refresh, Action quit)
     {
         _Refresh = refresh;
+        _Quit = quit;
         SystemDecorations = SystemDecorations.None;
         Background = Brushes.Transparent;
         TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
@@ -91,6 +97,40 @@ public sealed class UsageFlyout : Window
     }
 
     /// <summary>
+    /// Formats the "Updated …" line shared by the card and the tray menu.
+    /// </summary>
+    /// <param name="updatedAt">When the figures were last read successfully.</param>
+    public static string FormatUpdated(DateTime? updatedAt)
+    {
+        if (updatedAt is not DateTime at)
+        {
+            return "Not updated yet";
+        }
+
+        int minutes = (int)(DateTime.Now - at).TotalMinutes;
+        return minutes < 1 ? "Updated just now" : $"Updated {minutes} min ago";
+    }
+
+    /// <summary>
+    /// Returns the heading and explanation for a problem the user must fix, or null for a wait such as loading.
+    /// </summary>
+    /// <param name="usage">Current figures.</param>
+    public static (string Title, string Detail)? Warning(UsageSnapshot usage)
+    {
+        if ((usage.Problem is null) || ReferenceEquals(usage, UsageSnapshot.Loading))
+        {
+            return null;
+        }
+
+        return usage.Problem switch
+        {
+            ClaudeCodeUsageSource.NOT_SIGNED_IN => ("Not signed in", "Claude Code needs you to sign in before usage can be shown."),
+            "Install Claude Code" => ("Claude Code not found", "Install Claude Code, sign in, then check again."),
+            _ => (usage.Problem, "Claude Code didn't return usage figures. It will try again shortly."),
+        };
+    }
+
+    /// <summary>
     /// Hides the card and remembers when, so the closing click doesn't reopen it.
     /// </summary>
     private void HideCard()
@@ -103,7 +143,8 @@ public sealed class UsageFlyout : Window
     }
 
     /// <summary>
-    /// Positions the card above the anchor, right-aligned to it and kept fully on screen.
+    /// Positions the card beside the anchor, right-aligned to it and kept fully on screen: above it for a bottom
+    /// taskbar, below it for a top menu bar or panel.
     /// </summary>
     /// <param name="anchor">Screen rectangle of the pill or tray area, in physical pixels.</param>
     private void Place(PixelRect anchor)
@@ -124,8 +165,7 @@ public sealed class UsageFlyout : Window
         int y = Math.Min(anchor.Y, work.Bottom) - height - GAP_PX;
         if (y < work.Y)
         {
-            // Taskbar at the top: open below the anchor instead.
-            y = anchor.Bottom + GAP_PX;
+            y = Math.Max(anchor.Bottom, work.Y) + GAP_PX;
         }
 
         Position = new PixelPoint(x, y);
@@ -140,25 +180,47 @@ public sealed class UsageFlyout : Window
     {
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
         IBrush foreground = dark ? Brushes.White : Brushes.Black;
-        var refreshButton = new Button { Content = "Refresh", Padding = new Thickness(10, 4), HorizontalAlignment = HorizontalAlignment.Right };
-        var settingsButton = new Button { Content = "Open usage settings", Padding = new Thickness(10, 4), HorizontalAlignment = HorizontalAlignment.Right };
-        refreshButton.Click += async (_, _) => await _Refresh();
-        settingsButton.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(SETTINGS_URL));
+        (string Title, string Detail)? warning = Warning(usage);
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        header.Children.Add(new TextBlock { Text = "Claude usage", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(refreshButton, 1);
-        header.Children.Add(refreshButton);
-
-        var body = new StackPanel { Spacing = 16, Children = { header } };
-
-        if (usage.Problem is not null)
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+        if (warning is null)
         {
-            body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
+            Button refresh = IconButton("Refresh", Shape(REFRESH_ICON, foreground));
+            refresh.Click += async (_, _) => await _Refresh();
+            header.Children.Add(refresh);
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var quit = new MenuItem { Header = "Quit" };
+            quit.Click += (_, _) => _Quit();
+            Button more = IconButton("More options", new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = foreground });
+            more.Flyout = new MenuFlyout { Items = { quit } };
+            header.Children.Add(more);
+        }
+
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 28 };
+        top.Children.Add(new TextBlock { Text = "Claude usage", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(header, 1);
+        top.Children.Add(header);
+
+        var body = new StackPanel { Spacing = 16, Children = { top } };
+
+        if (warning is (string title, string detail))
+        {
+            body.Children.Add(WarningPanel(title, detail, dark, foreground));
             if (usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN)
             {
-                body.Children.Add(new TextBlock { Text = "Open a terminal, run claude, then type /login. Press Refresh when done.", FontSize = 12, Opacity = 0.8, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
+                body.Children.Add(SignInSteps(dark, foreground));
             }
+
+            var check = new Button { Content = "Check now", Padding = new Thickness(14, 4), Classes = { "accent" } };
+            check.Click += async (_, _) => await _Refresh();
+            body.Children.Add(Footer($"Checks again every {(int)App.REFRESH_INTERVAL.TotalMinutes} min", check, foreground));
+        }
+        else if (usage.Problem is not null)
+        {
+            body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, Foreground = foreground });
         }
         else
         {
@@ -176,22 +238,159 @@ public sealed class UsageFlyout : Window
             }
         }
 
-        string updated = updatedAt is DateTime at ? $"Updated {FormatAgo(at)}" : "Not updated yet";
-        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        footer.Children.Add(new TextBlock { Text = updated, FontSize = 12, Opacity = 0.7, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
-        Grid.SetColumn(settingsButton, 1);
-        footer.Children.Add(settingsButton);
-        body.Children.Add(footer);
+        if (warning is null)
+        {
+            var settings = new Button { Content = "Open usage settings", Padding = new Thickness(10, 4) };
+            settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(SETTINGS_URL));
+            body.Children.Add(Footer(FormatUpdated(updatedAt), settings, foreground));
+        }
 
         return new Border
         {
             Width = CARD_WIDTH,
             Padding = new Thickness(16),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(OperatingSystem.IsWindows() ? 8 : 12),
             Background = new SolidColorBrush(Color.Parse(dark ? "#2B2B2B" : "#F9F9F9")),
             BorderBrush = new SolidColorBrush(Color.Parse("#40808080")),
             BorderThickness = new Thickness(1),
             Child = body,
+        };
+    }
+
+    /// <summary>
+    /// Builds the amber box that names a problem and says what it means.
+    /// </summary>
+    /// <param name="title">Short heading, such as "Not signed in".</param>
+    /// <param name="detail">One sentence of explanation.</param>
+    /// <param name="dark">Whether the dark theme is active.</param>
+    /// <param name="foreground">Text color.</param>
+    private static Control WarningPanel(string title, string detail, bool dark, IBrush foreground)
+    {
+        Control badge = RingView.CreateWarning(22);
+        badge.VerticalAlignment = VerticalAlignment.Top;
+        return new Border
+        {
+            Padding = new Thickness(12),
+            CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.Parse(dark ? "#3A3220" : "#FFF6DB")),
+            BorderBrush = new SolidColorBrush(Color.Parse(dark ? "#7A6420" : "#EBCB6E")),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 12,
+                Children =
+                {
+                    badge,
+                    new StackPanel
+                    {
+                        Spacing = 4,
+                        Width = CARD_WIDTH - 32 - 24 - 22 - 12 - 2,
+                        Children =
+                        {
+                            new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = foreground },
+                            new TextBlock { Text = detail, FontSize = 12, Opacity = 0.85, Foreground = foreground, TextWrapping = TextWrapping.Wrap },
+                        },
+                    },
+                },
+            },
+        };
+    }
+
+    /// <summary>
+    /// Builds the "run claude, then /login" line with a Copy button.
+    /// </summary>
+    /// <param name="dark">Whether the dark theme is active.</param>
+    /// <param name="foreground">Text color.</param>
+    private Control SignInSteps(bool dark, IBrush foreground)
+    {
+        var copy = new Button { Content = "Copy", Padding = new Thickness(10, 2), FontSize = 12 };
+        copy.Click += async (_, _) =>
+        {
+            if (Clipboard is not null)
+            {
+                await Clipboard.SetTextAsync(SIGN_IN_COMMAND);
+                copy.Content = "Copied";
+            }
+        };
+
+        var command = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        command.Children.Add(new TextBlock { Text = $"{SIGN_IN_COMMAND}  then  /login", FontFamily = new FontFamily("Menlo, Consolas, DejaVu Sans Mono, monospace"), FontSize = 13, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(copy, 1);
+        command.Children.Add(copy);
+
+        return new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = OperatingSystem.IsMacOS() ? "In Terminal, run" : "In a terminal, run", FontSize = 12, Opacity = 0.7, Foreground = foreground },
+                new Border
+                {
+                    Padding = new Thickness(10, 6, 6, 6),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Color.Parse(dark ? "#383838" : "#EEEEF1")),
+                    Child = command,
+                },
+            },
+        };
+    }
+
+    /// <summary>
+    /// Builds a footer row: a small note on the left and a button on the right.
+    /// </summary>
+    /// <param name="note">Text on the left.</param>
+    /// <param name="button">Button on the right.</param>
+    /// <param name="foreground">Text color.</param>
+    private static Control Footer(string note, Button button, IBrush foreground)
+    {
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        footer.Children.Add(new TextBlock { Text = note, FontSize = 12, Opacity = 0.7, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(button, 1);
+        footer.Children.Add(button);
+        return footer;
+    }
+
+    /// <summary>
+    /// Builds a borderless 28 px square button around an icon.
+    /// </summary>
+    /// <param name="label">Name read by screen readers and shown as a tooltip.</param>
+    /// <param name="icon">Icon content.</param>
+    private static Button IconButton(string label, Control icon)
+    {
+        var button = new Button
+        {
+            Content = icon,
+            Width = 28,
+            Height = 28,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, label);
+        return button;
+    }
+
+    /// <summary>
+    /// Builds a 15 px stroked icon from SVG path data drawn on a 24 x 24 grid.
+    /// </summary>
+    /// <param name="data">Path data.</param>
+    /// <param name="stroke">Line color.</param>
+    private static Control Shape(string data, IBrush stroke)
+    {
+        return new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse(data),
+            Stroke = stroke,
+            StrokeThickness = 2,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            Width = 15,
+            Height = 15,
+            Stretch = Stretch.Uniform,
         };
     }
 
@@ -223,16 +422,6 @@ public sealed class UsageFlyout : Window
                 new TextBlock { Text = reset, FontSize = 12, Opacity = 0.8, Foreground = foreground },
             },
         };
-    }
-
-    /// <summary>
-    /// Formats how long ago a time was, such as "just now" or "3 min ago".
-    /// </summary>
-    /// <param name="at">Past local time.</param>
-    private static string FormatAgo(DateTime at)
-    {
-        int minutes = (int)(DateTime.Now - at).TotalMinutes;
-        return minutes < 1 ? "just now" : $"{minutes} min ago";
     }
 
     #endregion

@@ -38,10 +38,11 @@ public static class RingView
     /// <param name="percent">Session usage from 0 to 100.</param>
     /// <param name="showNumber">Whether to draw the number inside the ring.</param>
     /// <param name="foreground">Color for the number.</param>
-    public static Control Create(double size, double percent, bool showNumber, IBrush foreground)
+    /// <param name="accent">Arc color; null picks it from the percentage. The macOS menu bar passes black for a template icon.</param>
+    public static Control Create(double size, double percent, bool showNumber, IBrush foreground, IBrush? accent = null)
     {
         double thickness = Math.Max(2, size / 8);
-        IBrush accent = AccentFor(percent);
+        accent ??= AccentFor(percent);
         var grid = new Grid { Width = size, Height = size };
 
         grid.Children.Add(new Ellipse { Stroke = new SolidColorBrush(Color.Parse("#66808080")), StrokeThickness = thickness, Margin = new Thickness(thickness / 2) });
@@ -72,28 +73,36 @@ public static class RingView
     }
 
     /// <summary>
-    /// Creates the warning badge shown when the user must act, such as signing in: an amber ring with "!".
+    /// Creates the warning badge shown when the user must act, such as signing in: an amber triangle with "!".
     /// </summary>
-    /// <param name="size">Diameter in device-independent pixels.</param>
-    public static Control CreateWarning(double size)
+    /// <param name="size">Width and height in device-independent pixels.</param>
+    /// <param name="mono">One color for an outlined badge (macOS template icon); null for the filled amber badge.</param>
+    public static Control CreateWarning(double size, IBrush? mono = null)
     {
-        double thickness = Math.Max(2, size / 8);
-        IBrush amber = new SolidColorBrush(Color.Parse(WARNING_COLOR));
-        return new Grid
+        IBrush mark = mono ?? new SolidColorBrush(Color.Parse("#1D1D1F"));
+        var triangle = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M10 2.5 L18 17 L2 17 Z"),
+            Stroke = mono ?? new SolidColorBrush(Color.Parse(WARNING_COLOR)),
+            Fill = mono is null ? new SolidColorBrush(Color.Parse(WARNING_COLOR)) : null,
+            StrokeThickness = mono is null ? 1.5 : 2,
+            StrokeJoin = PenLineJoin.Round,
+        };
+
+        // Drawn on a 20 x 20 grid, then scaled to the requested size.
+        return new Viewbox
         {
             Width = size,
             Height = size,
-            Children =
+            Child = new Canvas
             {
-                new Ellipse { Stroke = amber, StrokeThickness = thickness, Margin = new Thickness(thickness / 2) },
-                new TextBlock
+                Width = 20,
+                Height = 20,
+                Children =
                 {
-                    Text = "!",
-                    FontSize = size * 0.6,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = amber,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    triangle,
+                    new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M10 8 L10 12"), Stroke = mark, StrokeThickness = 2, StrokeLineCap = PenLineCap.Round },
+                    new Ellipse { Width = 2.2, Height = 2.2, Fill = mark, [Canvas.LeftProperty] = 8.9, [Canvas.TopProperty] = 13.4 },
                 },
             },
         };

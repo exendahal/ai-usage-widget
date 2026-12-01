@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
+using Avalonia.Platform;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -38,9 +39,8 @@ public sealed class App : Application
 
     // Each refresh starts Claude Code (~3 s); the countdown runs locally in between (FR-7).
     // ponytail: fixed 2 min, make it the FR-9 setting with idle/battery back-off in M1.
-    private static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
-    private static readonly UsageSnapshot LOADING = UsageSnapshot.Failed("Loading…");
 
     #endregion
 
@@ -49,7 +49,10 @@ public sealed class App : Application
     private readonly TrayIcon _Tray = new();
     private readonly NativeMenuItem _SessionItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _WeeklyItem = new() { IsEnabled = false };
-    private UsageSnapshot _Usage = LOADING;
+    private readonly NativeMenuItem _UpdatedItem = new() { IsEnabled = false };
+    private readonly NativeMenuItem _RefreshItem = new();
+    private readonly NativeMenuItem _CopyItem = new($"Copy \"{UsageFlyout.SIGN_IN_COMMAND}\" command") { IsVisible = false };
+    private UsageSnapshot _Usage = UsageSnapshot.Loading;
     private DateTime? _UpdatedAt;
 
     // Windows are created in OnFrameworkInitializationCompleted: one built in a field initializer exists before
@@ -77,29 +80,18 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
-        var refreshItem = new NativeMenuItem("Refresh now");
-        var exitItem = new NativeMenuItem("Exit");
-        refreshItem.Click += async (_, _) => await RefreshAsync();
-        exitItem.Click += (_, _) => lifetime.Shutdown();
 
-        _Tray.Menu = new NativeMenu { Items = { _SessionItem, _WeeklyItem, new NativeMenuItemSeparator(), refreshItem } };
-
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsMacOS())
         {
-            var loginItem = new NativeMenuItem("Start at login") { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = StartAtLogin.IsEnabled() };
-            loginItem.Click += (_, _) =>
-            {
-                // The analyzer does not carry the outer platform check into a lambda.
-                if (OperatingSystem.IsWindows())
-                {
-                    StartAtLogin.Set(!StartAtLogin.IsEnabled());
-                    loginItem.IsChecked = StartAtLogin.IsEnabled();
-                }
-            };
-            _Tray.Menu.Items.Add(loginItem);
+            // A status item with a menu opens the menu and never reports the click, so macOS gets the card
+            // alone; Quit lives in the card's ··· menu. A template icon follows the menu bar's light/dark tint.
+            MacOSProperties.SetIsTemplateIcon(_Tray, true);
+        }
+        else
+        {
+            _Tray.Menu = BuildMenu(lifetime);
         }
 
-        _Tray.Menu.Items.Add(exitItem);
         TrayIcon.SetIcons(this, new TrayIcons { _Tray });
 
         _Pill = new Window
@@ -114,7 +106,7 @@ public sealed class App : Application
             SizeToContent = SizeToContent.WidthAndHeight,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
-        _Flyout = new UsageFlyout(RefreshAsync);
+        _Flyout = new UsageFlyout(RefreshAsync, () => lifetime.Shutdown());
         _Pill.PointerPressed += (_, _) => _Flyout.Toggle(PillRect(), _Usage, _UpdatedAt);
         _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), _Usage, _UpdatedAt);
 
@@ -131,6 +123,55 @@ public sealed class App : Application
         _ = RefreshAsync();
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Builds the status icon's menu for Windows and Linux. GNOME's AppIndicator only ever shows this menu, so it
+    /// carries the figures and sign-in steps as rows, not just actions.
+    /// </summary>
+    /// <param name="lifetime">App lifetime, for Quit.</param>
+    private NativeMenu BuildMenu(IClassicDesktopStyleApplicationLifetime lifetime)
+    {
+        var settingsItem = new NativeMenuItem("Open usage settings");
+        var quitItem = new NativeMenuItem("Quit");
+        _RefreshItem.Click += async (_, _) => await RefreshAsync();
+        _CopyItem.Click += async (_, _) => await (_Flyout.Clipboard?.SetTextAsync(UsageFlyout.SIGN_IN_COMMAND) ?? Task.CompletedTask);
+        settingsItem.Click += async (_, _) => await _Flyout.Launcher.LaunchUriAsync(new Uri(UsageFlyout.SETTINGS_URL));
+        quitItem.Click += (_, _) => lifetime.Shutdown();
+
+        var menu = new NativeMenu
+        {
+            Items =
+            {
+                new NativeMenuItem("Claude usage") { IsEnabled = false },
+                _SessionItem,
+                _WeeklyItem,
+                _UpdatedItem,
+                new NativeMenuItemSeparator(),
+                _RefreshItem,
+                _CopyItem,
+                settingsItem,
+            },
+        };
+
+        if (OperatingSystem.IsWindows())
+        {
+            var loginItem = new NativeMenuItem("Start at login") { ToggleType = NativeMenuItemToggleType.CheckBox, IsChecked = StartAtLogin.IsEnabled() };
+            loginItem.Click += (_, _) =>
+            {
+                // The analyzer does not carry the outer platform check into a lambda.
+                if (OperatingSystem.IsWindows())
+                {
+                    StartAtLogin.Set(!StartAtLogin.IsEnabled());
+                    loginItem.IsChecked = StartAtLogin.IsEnabled();
+                }
+            };
+            menu.Items.Add(loginItem);
+        }
+
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(quitItem);
+        return menu;
     }
 
     /// <summary>
@@ -169,12 +210,15 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// Returns the bottom-right corner of the primary screen's work area, where the tray sits on most setups.
+    /// Returns the right-hand corner of the primary screen's work area next to the menu bar, panel or taskbar,
+    /// where the status icon sits on most setups. The tray doesn't report the icon's own position.
     /// </summary>
     private PixelRect TrayCorner()
     {
-        PixelRect work = _Pill.Screens.Primary?.WorkingArea ?? new PixelRect(0, 0, 1920, 1040);
-        return new PixelRect(work.Right - 1, work.Bottom, 1, 1);
+        Screen? screen = _Pill.Screens.Primary;
+        PixelRect work = screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1040);
+        bool barOnTop = (screen is not null) && (work.Y > screen.Bounds.Y);
+        return new PixelRect(work.Right - 1, barOnTop ? work.Y - 1 : work.Bottom, 1, 1);
     }
 
     /// <summary>
@@ -207,8 +251,9 @@ public sealed class App : Application
             _ = RefreshAsync();
         }
 
-        // Problems the user must fix (signed out, not installed, unreadable) show an amber "!"; waiting states an empty grey ring.
-        bool warning = (_Usage.Problem is not null) && !ReferenceEquals(_Usage, LOADING);
+        // Problems the user must fix (signed out, not installed, unreadable) show a warning triangle; waits an empty grey ring.
+        (string Title, string Detail)? warning = UsageFlyout.Warning(_Usage);
+        bool signedOut = _Usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN;
         double percent = problem is null ? _Usage.SessionPercent : 0;
         string percentText = problem is null ? $"{_Usage.SessionPercent:0}%" : "—";
         string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? "" : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
@@ -216,10 +261,18 @@ public sealed class App : Application
             ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
             : "Week —";
 
-        _Tray.Icon = RingView.RenderIcon(warning ? RingView.CreateWarning(RingView.ICON_PX) : RingView.Create(RingView.ICON_PX, percent, problem is null, foreground));
-        _Tray.ToolTipText = warning ? $"Claude usage: {problem}" : $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
-        _SessionItem.Header = $"Session {percentText} · {resets}";
-        _WeeklyItem.Header = weekly;
+        // The macOS menu bar icon is a template: black on transparent, tinted by the system.
+        IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
+        _Tray.Icon = RingView.RenderIcon(warning is not null
+            ? RingView.CreateWarning(RingView.ICON_PX, mono)
+            : RingView.Create(RingView.ICON_PX, percent, problem is null, mono ?? foreground, mono));
+        _Tray.ToolTipText = warning is not null ? $"Claude usage: {problem}" : $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
+        _SessionItem.Header = signedOut ? "⚠ Not signed in to Claude Code" : warning is not null ? $"⚠ {problem}" : $"Session {percentText} · {resets}";
+        _WeeklyItem.Header = signedOut ? $"In a terminal, run {UsageFlyout.SIGN_IN_COMMAND}, then type /login" : warning is not null ? warning.Value.Detail : weekly;
+        _UpdatedItem.Header = UsageFlyout.FormatUpdated(_UpdatedAt);
+        _UpdatedItem.IsVisible = warning is null;
+        _RefreshItem.Header = warning is not null ? "Check now" : "Refresh now";
+        _CopyItem.IsVisible = signedOut;
 
         _Pill.Content = new Border
         {
@@ -232,7 +285,7 @@ public sealed class App : Application
                 Spacing = 8,
                 Children =
                 {
-                    warning ? RingView.CreateWarning(24) : RingView.Create(24, percent, false, foreground),
+                    warning is not null ? RingView.CreateWarning(24) : RingView.Create(24, percent, false, foreground),
                     new StackPanel
                     {
                         VerticalAlignment = VerticalAlignment.Center,
