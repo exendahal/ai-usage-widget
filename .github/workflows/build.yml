@@ -54,7 +54,7 @@ jobs:
         run: dotnet build spikes/Hosts/Hosts.csproj -c Release --no-restore ${{ steps.version.outputs.prop }}
 
       - name: Self-test usage parser
-        run: dotnet spikes/Hosts/bin/Release/net10.0/Hosts.dll --selftest
+        run: dotnet spikes/Hosts/bin/Release/net10.0/ClaudeUsageWidget.dll --selftest
 
       - name: Publish self-contained single file
         run: >
@@ -64,14 +64,31 @@ jobs:
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
           ${{ steps.version.outputs.prop }}
-          -o publish/${{ matrix.name }}
+          -o publish/ClaudeUsageWidget
+
+      # Package here, not in the release job: upload-artifact drops the executable bit, but a tarball made
+      # before upload keeps it, so macOS and Linux users don't need chmod.
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          BASE="ClaudeUsageWidget-${{ matrix.name }}-${{ steps.version.outputs.number }}"
+          cd publish
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "../$BASE.zip" ClaudeUsageWidget > /dev/null
+            echo "file=$BASE.zip" >> "$GITHUB_OUTPUT"
+          else
+            tar -czf "../$BASE.tar.gz" ClaudeUsageWidget
+            echo "file=$BASE.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ClaudeUsageWidget-${{ matrix.name }}
-          path: publish/${{ matrix.name }}
+          path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
   release:
@@ -85,19 +102,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-
-      - name: Zip each platform build
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          cd artifacts
-          for dir in */; do
-            name="${dir%/}"
-            zip -r "../${name}-${VERSION}.zip" "$dir"
-          done
-          cd ..
+          merge-multiple: true
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: '*.zip'
+          files: artifacts/*
           generate_release_notes: true
