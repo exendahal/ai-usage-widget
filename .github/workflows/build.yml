@@ -30,9 +30,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Derive the app version from the pushed tag (v1.2.3 -> 1.2.3). For non-tag
-      # builds (branch pushes, PRs, manual runs) fall back to a CI dev version so
-      # the artifacts are still distinguishable.
+      # v1.2.3 tag -> 1.2.3; other builds get 0.0.0-ci.<run>.
       - name: Determine version
         id: version
         shell: bash
@@ -68,8 +66,7 @@ jobs:
           ${{ steps.version.outputs.prop }}
           -o publish/ClaudeUsageWidget
 
-      # Package here, not in the release job: upload-artifact drops the executable bit, but a tarball made
-      # before upload keeps it, so macOS and Linux users don't need chmod.
+      # Archive before upload: upload-artifact drops the executable bit, a tarball keeps it.
       - name: Package
         id: package
         shell: bash
@@ -108,4 +105,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
