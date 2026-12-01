@@ -48,6 +48,8 @@ Everything happens on your computer, through Claude Code.
 
 The widget never asks for your password and stores no tokens, cookies or keys. Claude Code handles sign-in, as it already does. Your usage figures are not sent anywhere.
 
+Twice a day it also asks GitHub whether a newer release is out. That request carries nothing about you or your usage. When there is one, a dot appears on the pill, and the card and menu show the new version with a link to download it.
+
 Usage on claude.ai, the desktop app and Claude Code all counts toward the same limits, so the numbers cover all of them.
 
 If the widget can't read your usage, it says so instead of showing an old or guessed number:

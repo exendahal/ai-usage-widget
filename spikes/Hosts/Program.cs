@@ -1,5 +1,3 @@
-// Spike: Windows 11 taskbar-corner pill + status icon (TrayIcon), fed by Claude Code's /usage command.
-// Args: --parent (Q3 option a), --tray-only, --selftest.
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -24,6 +22,7 @@ public static class Program
         if (args.Contains("--selftest"))
         {
             ClaudeCodeUsageSource.SelfTest();
+            UpdateCheck.SelfTest();
             return;
         }
 
@@ -37,10 +36,9 @@ public sealed class App : Application
 {
     #region Constants
 
-    // Each refresh starts Claude Code (~3 s); the countdown runs locally in between (FR-7).
-    // ponytail: fixed 2 min, make it the FR-9 setting with idle/battery back-off in M1.
     public static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan UPDATE_CHECK_INTERVAL = TimeSpan.FromHours(12);
 
     #endregion
 
@@ -52,6 +50,7 @@ public sealed class App : Application
     private readonly NativeMenuItem _UpdatedItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _RefreshItem = new();
     private readonly NativeMenuItem _CopyItem = new($"Copy \"{UsageFlyout.SIGN_IN_COMMAND}\" command") { IsVisible = false };
+    private readonly NativeMenuItem _UpdateItem = new() { IsVisible = false };
     private UsageSnapshot _Usage = UsageSnapshot.Loading;
     private DateTime? _UpdatedAt;
 
@@ -83,8 +82,7 @@ public sealed class App : Application
 
         if (OperatingSystem.IsMacOS())
         {
-            // A status item with a menu opens the menu and never reports the click, so macOS gets the card
-            // alone; Quit lives in the card's ··· menu. A template icon follows the menu bar's light/dark tint.
+            // A macOS status item with a menu never reports clicks, so it gets no menu and opens the card instead.
             MacOSProperties.SetIsTemplateIcon(_Tray, true);
         }
         else
@@ -120,7 +118,9 @@ public sealed class App : Application
 
         DispatcherTimer.Run(() => { Render(); return true; }, RENDER_INTERVAL);
         DispatcherTimer.Run(() => { _ = RefreshAsync(); return true; }, REFRESH_INTERVAL);
+        DispatcherTimer.Run(() => { _ = CheckForUpdateAsync(); return true; }, UPDATE_CHECK_INTERVAL);
         _ = RefreshAsync();
+        _ = CheckForUpdateAsync();
 
         base.OnFrameworkInitializationCompleted();
     }
@@ -138,6 +138,13 @@ public sealed class App : Application
         _CopyItem.Click += async (_, _) => await (_Flyout.Clipboard?.SetTextAsync(UsageFlyout.SIGN_IN_COMMAND) ?? Task.CompletedTask);
         settingsItem.Click += async (_, _) => await _Flyout.Launcher.LaunchUriAsync(new Uri(UsageFlyout.SETTINGS_URL));
         quitItem.Click += (_, _) => lifetime.Shutdown();
+        _UpdateItem.Click += async (_, _) =>
+        {
+            if (_Flyout.AvailableUpdate is AvailableUpdate update)
+            {
+                await _Flyout.Launcher.LaunchUriAsync(new Uri(update.Url));
+            }
+        };
 
         var menu = new NativeMenu
         {
@@ -151,6 +158,7 @@ public sealed class App : Application
                 _RefreshItem,
                 _CopyItem,
                 settingsItem,
+                _UpdateItem,
             },
         };
 
@@ -202,6 +210,19 @@ public sealed class App : Application
     }
 
     /// <summary>
+    /// Looks for a newer release on GitHub and redraws if the answer changed.
+    /// </summary>
+    private async Task CheckForUpdateAsync()
+    {
+        AvailableUpdate? update = await UpdateCheck.CheckAsync(CancellationToken.None);
+        if (update != _Flyout.AvailableUpdate)
+        {
+            _Flyout.AvailableUpdate = update;
+            Render();
+        }
+    }
+
+    /// <summary>
     /// Returns the pill's screen rectangle in physical pixels, used to anchor the card.
     /// </summary>
     private PixelRect PillRect()
@@ -244,14 +265,13 @@ public sealed class App : Application
         IBrush foreground = ActualThemeVariant == ThemeVariant.Dark ? Brushes.White : Brushes.Black;
         string? problem = _Usage.Problem;
 
-        // A session reset that has passed means the figure is stale until the next read; never show it as current (FR-6).
+        // A session reset that has passed means the figure is stale until the next read; never show it as current.
         if ((problem is null) && (_Usage.SessionResetsAt != DateTime.MinValue) && (_Usage.SessionResetsAt < DateTime.Now))
         {
             problem = "Updating…";
             _ = RefreshAsync();
         }
 
-        // Problems the user must fix (signed out, not installed, unreadable) show a warning triangle; waits an empty grey ring.
         (string Title, string Detail)? warning = UsageFlyout.Warning(_Usage);
         bool signedOut = _Usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN;
         double percent = problem is null ? _Usage.SessionPercent : 0;
@@ -261,7 +281,6 @@ public sealed class App : Application
             ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
             : "Week —";
 
-        // The macOS menu bar icon is a template: black on transparent, tinted by the system.
         IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
         _Tray.Icon = RingView.RenderIcon(warning is not null
             ? RingView.CreateWarning(RingView.ICON_PX, mono)
@@ -273,6 +292,10 @@ public sealed class App : Application
         _UpdatedItem.IsVisible = warning is null;
         _RefreshItem.Header = warning is not null ? "Check now" : "Refresh now";
         _CopyItem.IsVisible = signedOut;
+
+        AvailableUpdate? update = _Flyout?.AvailableUpdate;
+        _UpdateItem.IsVisible = update is not null;
+        _UpdateItem.Header = $"Update available: version {update?.Version}";
 
         _Pill.Content = new Border
         {
@@ -291,14 +314,24 @@ public sealed class App : Application
                         VerticalAlignment = VerticalAlignment.Center,
                         Children =
                         {
-                            new TextBlock { Text = percentText, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = foreground },
+                            new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                Spacing = 4,
+                                Children =
+                                {
+                                    new TextBlock { Text = percentText, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = foreground },
+                                    new Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6, Fill = UsageFlyout.UPDATE_BRUSH, VerticalAlignment = VerticalAlignment.Center, IsVisible = update is not null },
+                                },
+                            },
                             new TextBlock { Text = resets, FontSize = 11, Foreground = foreground, Opacity = 0.8 },
                         },
                     },
                 },
             },
         };
-        ToolTip.SetTip(_Pill, $"Session {percentText} · {resets}\n{weekly}");
+        string updateLine = update is null ? "" : $"\nVersion {update.Version} is available";
+        ToolTip.SetTip(_Pill, $"Session {percentText} · {resets}\n{weekly}{updateLine}");
 
         if (_Flyout?.IsVisible == true)
         {

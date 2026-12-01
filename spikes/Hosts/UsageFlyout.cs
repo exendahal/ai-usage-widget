@@ -19,6 +19,7 @@ public sealed class UsageFlyout : Window
 
     public const string SETTINGS_URL = "https://claude.ai/settings/usage";
     public const string SIGN_IN_COMMAND = "claude";
+    public static readonly IBrush UPDATE_BRUSH = new SolidColorBrush(Color.Parse("#2F7DE1"));
     private const double CARD_WIDTH = 300;
     private const int GAP_PX = 8;
     private const string REFRESH_ICON = "M21 12a9 9 0 1 1-3-6.7L21 8 M21 3v5h-5";
@@ -30,6 +31,15 @@ public sealed class UsageFlyout : Window
     private readonly Func<Task> _Refresh;
     private readonly Action _Quit;
     private DateTime _HiddenAt;
+
+    #endregion
+
+    #region Properties
+
+    /// <summary>
+    /// Newer release to mention at the bottom of the card, or null.
+    /// </summary>
+    public AvailableUpdate? AvailableUpdate { get; set; }
 
     #endregion
 
@@ -243,6 +253,21 @@ public sealed class UsageFlyout : Window
             var settings = new Button { Content = "Open usage settings", Padding = new Thickness(10, 4) };
             settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(SETTINGS_URL));
             body.Children.Add(Footer(FormatUpdated(updatedAt), settings, foreground));
+        }
+
+        if (AvailableUpdate is AvailableUpdate update)
+        {
+            var download = new Button { Content = "Download", Padding = new Thickness(10, 4) };
+            download.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(update.Url));
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+            var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = UPDATE_BRUSH, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock { Text = $"Version {update.Version} is available", FontSize = 12, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(text, 1);
+            Grid.SetColumn(download, 2);
+            row.Children.Add(dot);
+            row.Children.Add(text);
+            row.Children.Add(download);
+            body.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.Parse("#40808080")), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Child = row });
         }
 
         return new Border
