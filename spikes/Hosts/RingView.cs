@@ -89,7 +89,6 @@ public static class RingView
             StrokeJoin = PenLineJoin.Round,
         };
 
-        // Drawn on a 20 x 20 grid, then scaled to the requested size.
         return new Viewbox
         {
             Width = size,

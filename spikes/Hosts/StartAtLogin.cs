@@ -4,7 +4,7 @@ using Microsoft.Win32;
 namespace Hosts;
 
 /// <summary>
-/// Start at login on Windows through the current user's Run key (FR-9).
+/// Start at login on Windows through the current user's Run key.
 /// macOS (SMAppService) and Linux (XDG autostart) come with their hosts.
 /// </summary>
 [SupportedOSPlatform("windows")]

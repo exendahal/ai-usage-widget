@@ -33,7 +33,6 @@ public static class ClaudeCodeUsageSource
     public const string NOT_SIGNED_IN = "Not signed in";
     private const int TIMEOUT_SECONDS = 30;
 
-    // ponytail: parses /usage display text, not a published API; wording changes surface as "Can't read usage".
     private static readonly Regex LIMIT_LINE = new(
         @"^Current (?<name>session|week \((?<scope>[^)]+)\)): (?<pct>\d+(?:\.\d+)?)% used(?: · resets (?<when>.+?) \((?<tz>[^)]+)\))?\s*$",
         RegexOptions.Multiline | RegexOptions.CultureInvariant);
@@ -115,7 +114,6 @@ public static class ClaudeCodeUsageSource
             return "claude";
         }
 
-        // ponytail: fixed list of common install folders; add nvm/asdf shims if users report "Install Claude Code".
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string[] extra = { $"{home}/.local/bin", $"{home}/.claude/local", "/opt/homebrew/bin", "/usr/local/bin" };
         path = string.Join(':', extra.Append(Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin"));
@@ -227,11 +225,9 @@ public static class ClaudeCodeUsageSource
         Check(s.WeeklyPercent == 59, "weekly %");
         Check(s.WeeklyResetsAt!.Value.ToUniversalTime() == new DateTime(2026, 12, 4, 9, 59, 0, DateTimeKind.Utc), "weekly reset");
 
-        // Year rollover: a January reset read in late December.
         UsageSnapshot rollover = Parse(sample.Replace("Dec 4", "Jan 2"), new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc));
         Check(rollover.WeeklyResetsAt!.Value.ToUniversalTime().Year == 2027, "year rollover");
 
-        // Exact text Claude Code 2.x prints when signed out.
         Check(Parse("{\"is_error\":true,\"result\":\"Not logged in · Please run /login\"}", now).Problem == NOT_SIGNED_IN, "signed out");
         Check(Parse("{\"result\":\"Something new\"}", now).Problem == "Can't read usage", "unknown text");
         Console.WriteLine("ClaudeCodeUsageSource self-test passed");

@@ -8,7 +8,7 @@ namespace Hosts;
 
 /// <summary>
 /// Places the pill window in the empty corner of the Windows 11 taskbar.
-/// Q3 spike: run with --parent to make it a child of the taskbar instead of a separate top-most window.
+/// Run with --parent to make it a child of the taskbar instead of a separate top-most window.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class WinTaskbarHost
@@ -43,7 +43,7 @@ public sealed class WinTaskbarHost
     /// Creates the host for a pill window.
     /// </summary>
     /// <param name="pill">Borderless window holding the pill.</param>
-    /// <param name="parentToTaskbar">True to reparent into the taskbar window (Q3 option a).</param>
+    /// <param name="parentToTaskbar">True to reparent into the taskbar window.</param>
     public WinTaskbarHost(Window pill, bool parentToTaskbar)
     {
         _Pill = pill;
@@ -70,7 +70,6 @@ public sealed class WinTaskbarHost
             SetParent(_Hwnd, _Taskbar);
         }
 
-        // ponytail: 1 s polling covers alignment, size, DPI, monitor and Explorer restarts; switch to WM_SETTINGCHANGE/TaskbarCreated hooks if it costs CPU.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Update();
         timer.Start();
