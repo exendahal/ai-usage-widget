@@ -105,7 +105,19 @@ public sealed class App : Application
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
         _Flyout = new UsageFlyout(RefreshAsync, () => lifetime.Shutdown());
-        _Pill.PointerPressed += (_, _) => _Flyout.Toggle(PillRect(), _Usage, _UpdatedAt);
+        _Pill.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(_Pill).Properties.IsLeftButtonPressed)
+            {
+                _Flyout.Toggle(PillRect(), _Usage, _UpdatedAt);
+            }
+        };
+
+        var pillRefresh = new MenuItem { Header = "Refresh now" };
+        var pillQuit = new MenuItem { Header = "Quit" };
+        pillRefresh.Click += async (_, _) => await RefreshAsync();
+        pillQuit.Click += (_, _) => lifetime.Shutdown();
+        _Pill.ContextMenu = new ContextMenu { Items = { pillRefresh, pillQuit } };
         _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), _Usage, _UpdatedAt);
 
         Render();

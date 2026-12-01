@@ -49,7 +49,7 @@ public sealed class UsageFlyout : Window
     /// Creates the card, hidden.
     /// </summary>
     /// <param name="refresh">Called by the card's Refresh and Check now buttons.</param>
-    /// <param name="quit">Called by Quit in the card's menu, used on macOS where the status item has no menu.</param>
+    /// <param name="quit">Called by Quit in the card's ··· menu.</param>
     public UsageFlyout(Func<Task> refresh, Action quit)
     {
         _Refresh = refresh;
@@ -200,14 +200,11 @@ public sealed class UsageFlyout : Window
             header.Children.Add(refresh);
         }
 
-        if (OperatingSystem.IsMacOS())
-        {
-            var quit = new MenuItem { Header = "Quit" };
-            quit.Click += (_, _) => _Quit();
-            Button more = IconButton("More options", new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = foreground });
-            more.Flyout = new MenuFlyout { Items = { quit } };
-            header.Children.Add(more);
-        }
+        var quit = new MenuItem { Header = "Quit" };
+        quit.Click += (_, _) => _Quit();
+        Button more = IconButton("More options", new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = foreground });
+        more.Flyout = new MenuFlyout { Items = { quit } };
+        header.Children.Add(more);
 
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 28 };
         top.Children.Add(new TextBlock { Text = "Claude usage", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });

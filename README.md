@@ -12,6 +12,7 @@ See your Claude plan usage at a glance, on your taskbar or menu bar, without ope
 
 - The ring is clay orange and turns amber from 80%.
 - Hover for a quick summary of the session and weekly figures.
+- Right-click it for Refresh now and Quit.
 
 **The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. It shows:
 
@@ -19,7 +20,7 @@ See your Claude plan usage at a glance, on your taskbar or menu bar, without ope
 - Weekly limit across all models: percentage used and the reset day and time.
 - When the figures were last updated, a Refresh button and a link to your usage settings on claude.ai.
 
-Close it with Esc, by clicking anywhere else, or by clicking the pill again.
+Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
 
 **The tray, menu bar or panel icon** shows the same ring with the session percentage inside. On macOS it is black and white so it fits the menu bar; click it for the card, and use the card's ··· menu to quit. On Windows and Linux its menu lists the session and weekly figures, with Refresh now, Open usage settings and Quit (plus Start at login on Windows).
 
