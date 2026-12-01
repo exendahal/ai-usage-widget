@@ -14,7 +14,9 @@ public static class RingView
 {
     #region Constants
 
+    public const int ICON_PX = 32;
     private const double APPROACHING_PERCENT = 80;
+    private const string WARNING_COLOR = "#E0A100";
 
     #endregion
 
@@ -26,7 +28,7 @@ public static class RingView
     /// <param name="percent">Usage from 0 to 100.</param>
     public static IBrush AccentFor(double percent)
     {
-        return new SolidColorBrush(Color.Parse(percent >= APPROACHING_PERCENT ? "#E0A100" : "#D97757"));
+        return new SolidColorBrush(Color.Parse(percent >= APPROACHING_PERCENT ? WARNING_COLOR : "#D97757"));
     }
 
     /// <summary>
@@ -70,15 +72,39 @@ public static class RingView
     }
 
     /// <summary>
-    /// Renders the ring with its number into a tray icon.
+    /// Creates the warning badge shown when the user must act, such as signing in: an amber ring with "!".
     /// </summary>
-    /// <param name="percent">Session usage from 0 to 100.</param>
-    /// <param name="showNumber">Whether to draw the number inside the ring.</param>
-    /// <param name="foreground">Color for the number.</param>
-    public static WindowIcon RenderIcon(double percent, bool showNumber, IBrush foreground)
+    /// <param name="size">Diameter in device-independent pixels.</param>
+    public static Control CreateWarning(double size)
     {
-        const int ICON_PX = 32;
-        Control ring = Create(ICON_PX, percent, showNumber, foreground);
+        double thickness = Math.Max(2, size / 8);
+        IBrush amber = new SolidColorBrush(Color.Parse(WARNING_COLOR));
+        return new Grid
+        {
+            Width = size,
+            Height = size,
+            Children =
+            {
+                new Ellipse { Stroke = amber, StrokeThickness = thickness, Margin = new Thickness(thickness / 2) },
+                new TextBlock
+                {
+                    Text = "!",
+                    FontSize = size * 0.6,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = amber,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+    }
+
+    /// <summary>
+    /// Renders a ring or badge built at ICON_PX into a tray icon.
+    /// </summary>
+    /// <param name="ring">Control from Create or CreateWarning.</param>
+    public static WindowIcon RenderIcon(Control ring)
+    {
         ring.Measure(new Size(ICON_PX, ICON_PX));
         ring.Arrange(new Rect(0, 0, ICON_PX, ICON_PX));
 

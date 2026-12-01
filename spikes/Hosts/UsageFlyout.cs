@@ -154,7 +154,11 @@ public sealed class UsageFlyout : Window
 
         if (usage.Problem is not null)
         {
-            body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
+            if (usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN)
+            {
+                body.Children.Add(new TextBlock { Text = "Open a terminal, run claude, then type /login. Press Refresh when done.", FontSize = 12, Opacity = 0.8, Foreground = foreground, TextWrapping = TextWrapping.Wrap });
+            }
         }
         else
         {

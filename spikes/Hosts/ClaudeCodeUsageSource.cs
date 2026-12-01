@@ -14,7 +14,7 @@ public sealed record UsageSnapshot(double SessionPercent, DateTime SessionResets
     /// <summary>
     /// Creates a snapshot that carries only a problem to show.
     /// </summary>
-    /// <param name="problem">Short text for the pill, such as "Sign in to Claude Code".</param>
+    /// <param name="problem">Short text for the pill, such as "Not signed in".</param>
     public static UsageSnapshot Failed(string problem) => new(0, DateTime.MinValue, null, null, problem);
 }
 
@@ -25,6 +25,7 @@ public static class ClaudeCodeUsageSource
 {
     #region Constants
 
+    public const string NOT_SIGNED_IN = "Not signed in";
     private const int TIMEOUT_SECONDS = 30;
 
     // ponytail: parses /usage display text, not a published API; wording changes surface as "Can't read usage".
@@ -133,7 +134,7 @@ public static class ClaudeCodeUsageSource
         if (sessionPercent is null)
         {
             bool signedOut = Regex.IsMatch(text, @"log ?in|sign ?in|not logged|authenticat", RegexOptions.IgnoreCase);
-            return UsageSnapshot.Failed(signedOut ? "Sign in to Claude Code" : "Can't read usage");
+            return UsageSnapshot.Failed(signedOut ? NOT_SIGNED_IN : "Can't read usage");
         }
 
         return new UsageSnapshot(sessionPercent.Value, sessionResets, weeklyPercent, weeklyResets, null);
@@ -199,7 +200,8 @@ public static class ClaudeCodeUsageSource
         UsageSnapshot rollover = Parse(sample.Replace("Dec 4", "Jan 2"), new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc));
         Check(rollover.WeeklyResetsAt!.Value.ToUniversalTime().Year == 2027, "year rollover");
 
-        Check(Parse("{\"result\":\"Please run /login\"}", now).Problem == "Sign in to Claude Code", "signed out");
+        // Exact text Claude Code 2.x prints when signed out.
+        Check(Parse("{\"is_error\":true,\"result\":\"Not logged in · Please run /login\"}", now).Problem == NOT_SIGNED_IN, "signed out");
         Check(Parse("{\"result\":\"Something new\"}", now).Problem == "Can't read usage", "unknown text");
         Console.WriteLine("ClaudeCodeUsageSource self-test passed");
     }

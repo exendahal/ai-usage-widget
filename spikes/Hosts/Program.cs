@@ -40,6 +40,7 @@ public sealed class App : Application
     // ponytail: fixed 2 min, make it the FR-9 setting with idle/battery back-off in M1.
     private static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
+    private static readonly UsageSnapshot LOADING = UsageSnapshot.Failed("Loading…");
 
     #endregion
 
@@ -48,7 +49,7 @@ public sealed class App : Application
     private readonly TrayIcon _Tray = new();
     private readonly NativeMenuItem _SessionItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _WeeklyItem = new() { IsEnabled = false };
-    private UsageSnapshot _Usage = UsageSnapshot.Failed("Loading…");
+    private UsageSnapshot _Usage = LOADING;
     private DateTime? _UpdatedAt;
 
     // Windows are created in OnFrameworkInitializationCompleted: one built in a field initializer exists before
@@ -206,7 +207,8 @@ public sealed class App : Application
             _ = RefreshAsync();
         }
 
-        // Error states show an empty grey ring and no number.
+        // Problems the user must fix (signed out, not installed, unreadable) show an amber "!"; waiting states an empty grey ring.
+        bool warning = (_Usage.Problem is not null) && !ReferenceEquals(_Usage, LOADING);
         double percent = problem is null ? _Usage.SessionPercent : 0;
         string percentText = problem is null ? $"{_Usage.SessionPercent:0}%" : "—";
         string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? "" : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
@@ -214,8 +216,8 @@ public sealed class App : Application
             ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
             : "Week —";
 
-        _Tray.Icon = RingView.RenderIcon(percent, problem is null, foreground);
-        _Tray.ToolTipText = $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
+        _Tray.Icon = RingView.RenderIcon(warning ? RingView.CreateWarning(RingView.ICON_PX) : RingView.Create(RingView.ICON_PX, percent, problem is null, foreground));
+        _Tray.ToolTipText = warning ? $"Claude usage: {problem}" : $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
         _SessionItem.Header = $"Session {percentText} · {resets}";
         _WeeklyItem.Header = weekly;
 
@@ -230,7 +232,7 @@ public sealed class App : Application
                 Spacing = 8,
                 Children =
                 {
-                    RingView.Create(24, percent, false, foreground),
+                    warning ? RingView.CreateWarning(24) : RingView.Create(24, percent, false, foreground),
                     new StackPanel
                     {
                         VerticalAlignment = VerticalAlignment.Center,
