@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -26,9 +27,43 @@ public static class Program
             return;
         }
 
+        CloseOtherCopies();
+        if (OperatingSystem.IsWindows())
+        {
+            StartAtLogin.FollowThisCopy();
+        }
+
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
+
+    /// <summary>
+    /// Ends any other copy running for this user, so a newly installed version replaces the old one.
+    /// </summary>
+    private static void CloseOtherCopies()
+    {
+        using Process self = Process.GetCurrentProcess();
+        foreach (Process other in Process.GetProcessesByName(self.ProcessName))
+        {
+            using (other)
+            {
+                if ((other.Id == self.Id) || (other.SessionId != self.SessionId))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    other.Kill();
+                    other.WaitForExit(2000);
+                }
+                catch (Exception)
+                {
+                    // Already gone or not ours to end; starting anyway is still right.
+                }
+            }
+        }
     }
 }
 

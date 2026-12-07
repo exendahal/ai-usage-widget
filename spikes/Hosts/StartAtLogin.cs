@@ -46,6 +46,18 @@ public static class StartAtLogin
     }
 
     /// <summary>
+    /// If start at login is on, points it at this executable, so a copy installed in a new folder takes over.
+    /// </summary>
+    public static void FollowThisCopy()
+    {
+        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RUN_KEY, writable: true);
+        if (key?.GetValue(VALUE_NAME) is string current && !string.Equals(current, Command(), StringComparison.OrdinalIgnoreCase))
+        {
+            key.SetValue(VALUE_NAME, Command());
+        }
+    }
+
+    /// <summary>
     /// Quoted path of the running executable, as stored in the Run key.
     /// </summary>
     private static string Command()
