@@ -23,6 +23,10 @@ public sealed class WinTaskbarHost
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const int MARGIN_PX = 8;
+    private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    private const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
+    private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+    private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
@@ -34,6 +38,9 @@ public sealed class WinTaskbarHost
     private readonly bool _ParentToTaskbar;
     private IntPtr _Hwnd;
     private IntPtr _Taskbar;
+    private WinEventProc? _OnWinEvent;
+    private readonly DispatcherTimer _RaiseTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private DateTime _RaiseUntil;
 
     #endregion
 
@@ -74,6 +81,36 @@ public sealed class WinTaskbarHost
         timer.Tick += (_, _) => Update();
         timer.Start();
         Update();
+
+        if (!_ParentToTaskbar)
+        {
+            // The taskbar lifts itself above us a moment after focus changes or a window minimizes or restores, so re-raise for a short burst.
+            _OnWinEvent = (_, winEvent, _, _, _, _, _) =>
+            {
+                if (winEvent is EVENT_SYSTEM_FOREGROUND or EVENT_SYSTEM_MINIMIZESTART or EVENT_SYSTEM_MINIMIZEEND)
+                {
+                    _RaiseUntil = DateTime.UtcNow.AddSeconds(1);
+                    _RaiseTimer.Start();
+                }
+            };
+            _RaiseTimer.Tick += (_, _) =>
+            {
+                RaiseAboveTaskbar();
+                if (DateTime.UtcNow > _RaiseUntil)
+                {
+                    _RaiseTimer.Stop();
+                }
+            };
+            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
+        }
+    }
+
+    /// <summary>
+    /// Puts the pill back above the taskbar, which raises itself when clicked or when windows change state.
+    /// </summary>
+    private void RaiseAboveTaskbar()
+    {
+        SetWindowPos(_Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     /// <summary>
@@ -110,9 +147,7 @@ public sealed class WinTaskbarHost
 
         _Pill.IsVisible = !IsFullScreenAppRunning();
         _Pill.Position = new PixelPoint(x, y);
-
-        // Clicking the taskbar raises it above us; re-assert top-most.
-        SetWindowPos(_Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        RaiseAboveTaskbar();
     }
 
     /// <summary>
@@ -167,6 +202,11 @@ public sealed class WinTaskbarHost
         public RECT rc;
         public IntPtr lParam;
     }
+
+    private delegate void WinEventProc(IntPtr hook, uint winEvent, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
 
     [DllImport("shell32.dll")]
     private static extern UIntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
