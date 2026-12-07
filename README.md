@@ -2,7 +2,7 @@
 
 See your Claude plan usage at a glance, on your taskbar or menu bar, without opening Claude. Runs on Windows, macOS and Linux.
 
-![Usage card open above the taskbar pill](docs/overview.png)
+![Usage card with session and weekly limits](docs/overview.png)
 
 ## What it shows
 
