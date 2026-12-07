@@ -28,6 +28,7 @@ public static class Program
         }
 
         CloseOtherCopies();
+        UpdateCheck.RemoveReplacedCopy();
         if (OperatingSystem.IsWindows())
         {
             StartAtLogin.FollowThisCopy();
@@ -139,7 +140,7 @@ public sealed class App : Application
             SizeToContent = SizeToContent.WidthAndHeight,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
-        _Flyout = new UsageFlyout(RefreshAsync, () => lifetime.Shutdown());
+        _Flyout = new UsageFlyout(RefreshAsync, InstallUpdateAsync, () => lifetime.Shutdown());
         _Pill.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(_Pill).Properties.IsLeftButtonPressed)
@@ -185,13 +186,7 @@ public sealed class App : Application
         _CopyItem.Click += async (_, _) => await (_Flyout.Clipboard?.SetTextAsync(UsageFlyout.SIGN_IN_COMMAND) ?? Task.CompletedTask);
         settingsItem.Click += async (_, _) => await _Flyout.Launcher.LaunchUriAsync(new Uri(UsageFlyout.SETTINGS_URL));
         quitItem.Click += (_, _) => lifetime.Shutdown();
-        _UpdateItem.Click += async (_, _) =>
-        {
-            if (_Flyout.AvailableUpdate is AvailableUpdate update)
-            {
-                await _Flyout.Launcher.LaunchUriAsync(new Uri(update.Url));
-            }
-        };
+        _UpdateItem.Click += async (_, _) => await InstallUpdateAsync();
 
         var menu = new NativeMenu
         {
@@ -270,6 +265,26 @@ public sealed class App : Application
     }
 
     /// <summary>
+    /// Installs the available update and restarts into it, or opens its release page when it can't be installed here.
+    /// </summary>
+    private async Task InstallUpdateAsync()
+    {
+        if ((_Flyout.AvailableUpdate is not AvailableUpdate update) || _Flyout.Installing)
+        {
+            return;
+        }
+
+        _Flyout.Installing = update.CanInstall;
+        Render();
+        if (!update.CanInstall || !await UpdateCheck.InstallAsync(update, CancellationToken.None))
+        {
+            _Flyout.Installing = false;
+            Render();
+            await _Flyout.Launcher.LaunchUriAsync(new Uri(update.Url));
+        }
+    }
+
+    /// <summary>
     /// Returns the pill's screen rectangle in physical pixels, used to anchor the card.
     /// </summary>
     private PixelRect PillRect()
@@ -342,7 +357,11 @@ public sealed class App : Application
 
         AvailableUpdate? update = _Flyout?.AvailableUpdate;
         _UpdateItem.IsVisible = update is not null;
-        _UpdateItem.Header = $"Update available: version {update?.Version}";
+        bool installing = _Flyout?.Installing == true;
+        _UpdateItem.IsEnabled = !installing;
+        _UpdateItem.Header = installing ? $"Updating to version {update?.Version}…"
+            : update?.CanInstall == true ? $"Update to version {update.Version}"
+            : $"Update available: version {update?.Version}";
 
         _Pill.Content = new Border
         {

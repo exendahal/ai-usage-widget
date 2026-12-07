@@ -49,7 +49,7 @@ Everything happens on your computer, through Claude Code.
 
 The widget never asks for your password and stores no tokens, cookies or keys. Claude Code handles sign-in, as it already does. Your usage figures are not sent anywhere.
 
-Twice a day it also asks GitHub whether a newer release is out. That request carries nothing about you or your usage. When there is one, a dot appears on the pill, and the card and menu show the new version with a link to download it.
+Twice a day it also asks GitHub whether a newer release is out. That request carries nothing about you or your usage. When there is one, a dot appears on the pill, and the card and menu offer to update. Update downloads the release's file for your computer, checks it against the SHA-256 checksum GitHub publishes for it, replaces the program and restarts it. Nothing installs without that click. If the update can't be installed in place, it opens the release page instead.
 
 Usage on claude.ai, the desktop app and Claude Code all counts toward the same limits, so the numbers cover all of them.
 

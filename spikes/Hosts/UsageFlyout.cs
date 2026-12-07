@@ -30,6 +30,7 @@ public sealed class UsageFlyout : Window
     #region Variables
 
     private readonly Func<Task> _Refresh;
+    private readonly Func<Task> _InstallUpdate;
     private readonly Action _Quit;
     private DateTime _HiddenAt;
 
@@ -42,6 +43,11 @@ public sealed class UsageFlyout : Window
     /// </summary>
     public AvailableUpdate? AvailableUpdate { get; set; }
 
+    /// <summary>
+    /// True while the update is downloading and being swapped in.
+    /// </summary>
+    public bool Installing { get; set; }
+
     #endregion
 
     #region Constructors
@@ -50,10 +56,12 @@ public sealed class UsageFlyout : Window
     /// Creates the card, hidden.
     /// </summary>
     /// <param name="refresh">Called by the card's Refresh and Check now buttons.</param>
+    /// <param name="installUpdate">Called by the card's Update button.</param>
     /// <param name="quit">Called by Quit in the card's ··· menu.</param>
-    public UsageFlyout(Func<Task> refresh, Action quit)
+    public UsageFlyout(Func<Task> refresh, Func<Task> installUpdate, Action quit)
     {
         _Refresh = refresh;
+        _InstallUpdate = installUpdate;
         _Quit = quit;
         SystemDecorations = SystemDecorations.None;
         Background = Brushes.Transparent;
@@ -255,8 +263,13 @@ public sealed class UsageFlyout : Window
 
         if (AvailableUpdate is AvailableUpdate update)
         {
-            var download = new Button { Content = "Download", Padding = new Thickness(10, 4) };
-            download.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(update.Url));
+            var download = new Button
+            {
+                Content = Installing ? "Updating…" : update.CanInstall ? "Update" : "Download",
+                IsEnabled = !Installing,
+                Padding = new Thickness(10, 4),
+            };
+            download.Click += async (_, _) => await _InstallUpdate();
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
             var dot = new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = UPDATE_BRUSH, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             var text = new TextBlock { Text = $"Version {update.Version} is available", FontSize = 12, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center };

@@ -1,5 +1,10 @@
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Hosts;
@@ -9,7 +14,15 @@ namespace Hosts;
 /// </summary>
 /// <param name="Version">Release version without the leading "v", such as "1.3.0".</param>
 /// <param name="Url">The release's page on GitHub.</param>
-public sealed record AvailableUpdate(string Version, string Url);
+/// <param name="AssetUrl">Download for this platform, or null when the release has none.</param>
+/// <param name="AssetDigest">GitHub's "sha256:…" checksum of that download, or null.</param>
+public sealed record AvailableUpdate(string Version, string Url, string? AssetUrl = null, string? AssetDigest = null)
+{
+    /// <summary>
+    /// Whether this copy can replace itself with the update: a published single-file build with a checked download.
+    /// </summary>
+    public bool CanInstall => (AssetUrl is not null) && (AssetDigest is not null) && UpdateCheck.IsSingleFileBuild();
+}
 
 /// <summary>
 /// Asks GitHub for the releases of this app. Sends nothing about the user; GitHub sees only the request.
@@ -26,6 +39,14 @@ public static class UpdateCheck
         Timeout = TimeSpan.FromSeconds(15),
         DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("ClaudeUsageWidget", "1") } },
     };
+
+    private static readonly HttpClient DOWNLOAD = new()
+    {
+        Timeout = TimeSpan.FromMinutes(10),
+        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("ClaudeUsageWidget", "1") } },
+    };
+
+    private const string OLD_SUFFIX = ".old";
 
     #endregion
 
@@ -55,7 +76,8 @@ public static class UpdateCheck
                 string version = (release.GetProperty("tag_name").GetString() ?? "").TrimStart('v');
                 if (IsNewer(version, best?.Version ?? current))
                 {
-                    best = new AvailableUpdate(version, release.GetProperty("html_url").GetString() ?? "");
+                    (string? assetUrl, string? digest) = FindAsset(release);
+                    best = new AvailableUpdate(version, release.GetProperty("html_url").GetString() ?? "", assetUrl, digest);
                 }
             }
 
@@ -65,6 +87,143 @@ public static class UpdateCheck
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Downloads the update, checks it against GitHub's checksum, swaps it in for the running program and starts it;
+    /// the new copy then closes this one. Returns false, with nothing changed, if any step fails.
+    /// </summary>
+    /// <param name="update">The update to install; must have <see cref="AvailableUpdate.CanInstall"/>.</param>
+    /// <param name="cancellationToken">Cancels the download.</param>
+    public static async Task<bool> InstallAsync(AvailableUpdate update, CancellationToken cancellationToken)
+    {
+        string? exe = Environment.ProcessPath;
+        if (!update.CanInstall || (exe is null))
+        {
+            return false;
+        }
+
+        string work = Path.Combine(Path.GetTempPath(), "ClaudeUsageWidget-update");
+        string old = exe + OLD_SUFFIX;
+        try
+        {
+            if (Directory.Exists(work))
+            {
+                Directory.Delete(work, true);
+            }
+
+            Directory.CreateDirectory(work);
+            string archive = Path.Combine(work, "download");
+            await using (Stream body = await DOWNLOAD.GetStreamAsync(update.AssetUrl, cancellationToken))
+            await using (FileStream file = File.Create(archive))
+            {
+                await body.CopyToAsync(file, cancellationToken);
+            }
+
+            await using (FileStream file = File.OpenRead(archive))
+            {
+                string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancellationToken));
+                if (!string.Equals(update.AssetDigest, $"sha256:{hash}", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            string extracted = Path.Combine(work, "extracted");
+            if (update.AssetUrl!.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                ZipFile.ExtractToDirectory(archive, extracted);
+            }
+            else
+            {
+                Directory.CreateDirectory(extracted);
+                await using FileStream file = File.OpenRead(archive);
+                await using var gzip = new GZipStream(file, CompressionMode.Decompress);
+                await TarFile.ExtractToDirectoryAsync(gzip, extracted, true, cancellationToken);
+            }
+
+            string fresh = Path.Combine(extracted, "ClaudeUsageWidget", Path.GetFileName(exe));
+            if (!File.Exists(fresh))
+            {
+                return false;
+            }
+
+            // A running program can be renamed but not overwritten on Windows.
+            File.Delete(old);
+            File.Move(exe, old);
+            try
+            {
+                File.Move(fresh, exe);
+            }
+            catch (Exception)
+            {
+                File.Move(old, exe);
+                throw;
+            }
+
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
+            return true;
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException) || (ex is HttpRequestException) || (ex is TaskCanceledException) || (ex is InvalidDataException) || (ex is System.ComponentModel.Win32Exception))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the copy an update set aside. Called at start-up, once the old copy has exited.
+    /// </summary>
+    public static void RemoveReplacedCopy()
+    {
+        try
+        {
+            if (Environment.ProcessPath is string exe)
+            {
+                File.Delete(exe + OLD_SUFFIX);
+            }
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException))
+        {
+            // Still locked; the next start tries again.
+        }
+    }
+
+    /// <summary>
+    /// A published build is one file with no separate .dll; a dev build swapped for it would lose its .dll.
+    /// </summary>
+    public static bool IsSingleFileBuild()
+    {
+        return string.IsNullOrEmpty(Assembly.GetEntryAssembly()?.Location);
+    }
+
+    /// <summary>
+    /// Finds this platform's download in a release, such as "ClaudeUsageWidget-windows-x64-1.3.0.zip".
+    /// </summary>
+    /// <param name="release">One release from GitHub's API.</param>
+    private static (string? Url, string? Digest) FindAsset(JsonElement release)
+    {
+        string? os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : null;
+        string? arch = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null,
+        };
+        if ((os is null) || (arch is null) || !release.TryGetProperty("assets", out JsonElement assets))
+        {
+            return (null, null);
+        }
+
+        foreach (JsonElement asset in assets.EnumerateArray())
+        {
+            if ((asset.GetProperty("name").GetString() ?? "").StartsWith($"ClaudeUsageWidget-{os}-{arch}-", StringComparison.Ordinal))
+            {
+                string? digest = asset.TryGetProperty("digest", out JsonElement d) && (d.ValueKind == JsonValueKind.String) ? d.GetString() : null;
+                return (asset.GetProperty("browser_download_url").GetString(), digest);
+            }
+        }
+
+        return (null, null);
     }
 
     /// <summary>
