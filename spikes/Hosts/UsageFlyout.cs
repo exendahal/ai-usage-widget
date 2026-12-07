@@ -19,6 +19,7 @@ public sealed class UsageFlyout : Window
 
     public const string SETTINGS_URL = "https://claude.ai/settings/usage";
     public const string SIGN_IN_COMMAND = "claude";
+    public const string NO_SESSION = "No active session";
     public static readonly IBrush UPDATE_BRUSH = new SolidColorBrush(Color.Parse("#2F7DE1"));
     private const double CARD_WIDTH = 300;
     private const int GAP_PX = 8;
@@ -232,7 +233,7 @@ public sealed class UsageFlyout : Window
         else
         {
             string sessionReset = usage.SessionResetsAt == DateTime.MinValue
-                ? ""
+                ? NO_SESSION
                 : $"Resets in {App.FormatLeft(usage.SessionResetsAt)} · {usage.SessionResetsAt:t}";
             body.Children.Add(Section("Current session", usage.SessionPercent, sessionReset, foreground));
 

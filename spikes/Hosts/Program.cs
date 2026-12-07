@@ -288,7 +288,7 @@ public sealed class App : Application
         bool signedOut = _Usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN;
         double percent = problem is null ? _Usage.SessionPercent : 0;
         string percentText = problem is null ? $"{_Usage.SessionPercent:0}%" : "—";
-        string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? "" : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
+        string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? UsageFlyout.NO_SESSION : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
         string weekly = (problem is null) && (_Usage.WeeklyPercent is double w)
             ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
             : "Week —";
