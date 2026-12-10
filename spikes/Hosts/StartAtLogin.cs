@@ -13,7 +13,8 @@ public static class StartAtLogin
     #region Constants
 
     private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string VALUE_NAME = "ClaudeUsageWidget";
+    private const string VALUE_NAME = "AiUsageWidget";
+    private const string OLD_VALUE_NAME = "ClaudeUsageWidget";
 
     #endregion
 
@@ -47,11 +48,17 @@ public static class StartAtLogin
 
     /// <summary>
     /// If start at login is on, points it at this executable, so a copy installed in a new folder takes over.
+    /// Moves an entry made under the app's old name to the new one.
     /// </summary>
     public static void FollowThisCopy()
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RUN_KEY, writable: true);
-        if (key?.GetValue(VALUE_NAME) is string current && !string.Equals(current, Command(), StringComparison.OrdinalIgnoreCase))
+        if (key?.GetValue(OLD_VALUE_NAME) is string)
+        {
+            key.DeleteValue(OLD_VALUE_NAME, throwOnMissingValue: false);
+            key.SetValue(VALUE_NAME, Command());
+        }
+        else if (key?.GetValue(VALUE_NAME) is string current && !string.Equals(current, Command(), StringComparison.OrdinalIgnoreCase))
         {
             key.SetValue(VALUE_NAME, Command());
         }

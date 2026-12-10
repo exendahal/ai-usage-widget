@@ -1,4 +1,4 @@
-# Claude Usage Widget
+# AI Usage Widget
 
 See your Claude plan usage at a glance, on your taskbar or menu bar, without opening Claude. Runs on Windows, macOS and Linux.
 
@@ -68,24 +68,24 @@ If the widget can't read your usage, it says so instead of showing an old or gue
 
 ## Install
 
-Download the file for your computer from the [Releases](https://github.com/exendahal/claude-usage-widget/releases) page:
+Download the file for your computer from the [Releases](https://github.com/exendahal/ai-usage-widget/releases) page:
 
 | Computer | File |
 | --- | --- |
-| Windows, most PCs | `ClaudeUsageWidget-windows-x64-<version>.zip` |
-| Windows on Arm | `ClaudeUsageWidget-windows-arm64-<version>.zip` |
-| Mac with Apple silicon (M1 and later) | `ClaudeUsageWidget-macos-arm64-<version>.tar.gz` |
-| Mac with Intel | `ClaudeUsageWidget-macos-x64-<version>.tar.gz` |
-| Linux | `ClaudeUsageWidget-linux-x64-<version>.tar.gz` |
+| Windows, most PCs | `AiUsageWidget-windows-x64-<version>.zip` |
+| Windows on Arm | `AiUsageWidget-windows-arm64-<version>.zip` |
+| Mac with Apple silicon (M1 and later) | `AiUsageWidget-macos-arm64-<version>.tar.gz` |
+| Mac with Intel | `AiUsageWidget-macos-x64-<version>.tar.gz` |
+| Linux | `AiUsageWidget-linux-x64-<version>.tar.gz` |
 
-Each one holds a `ClaudeUsageWidget` folder with a single program inside: `ClaudeUsageWidget.exe` on Windows, `ClaudeUsageWidget` on macOS and Linux. Nothing else needs installing: .NET is built in.
+Each one holds an `AiUsageWidget` folder with a single program inside: `AiUsageWidget.exe` on Windows, `AiUsageWidget` on macOS and Linux. Nothing else needs installing: .NET is built in.
 
 The builds are not signed yet, so each system asks you to confirm the first time you run it.
 
 ### Windows
 
-1. Extract the zip and move the `ClaudeUsageWidget` folder to a place you will keep, such as `%LOCALAPPDATA%`.
-2. Double-click `ClaudeUsageWidget.exe`.
+1. Extract the zip and move the `AiUsageWidget` folder to a place you will keep, such as `%LOCALAPPDATA%`.
+2. Double-click `AiUsageWidget.exe`.
 3. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
 4. To start it with Windows, right-click the tray icon and choose **Start at login**. Move the folder first if you want it somewhere else; Start at login remembers where the program is.
 
@@ -93,13 +93,13 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
 
 ### macOS
 
-1. Double-click the `.tar.gz` to extract it, and move the `ClaudeUsageWidget` folder to your home folder.
+1. Double-click the `.tar.gz` to extract it, and move the `AiUsageWidget` folder to your home folder.
 2. In Terminal, clear the "downloaded from the internet" flag, which would make macOS refuse to open it, and start it:
 
    ```sh
-   cd ~/ClaudeUsageWidget
-   xattr -d com.apple.quarantine ClaudeUsageWidget
-   nohup ./ClaudeUsageWidget >/dev/null 2>&1 &
+   cd ~/AiUsageWidget
+   xattr -d com.apple.quarantine AiUsageWidget
+   nohup ./AiUsageWidget >/dev/null 2>&1 &
    ```
 
    `nohup` keeps it running after you close Terminal. Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
@@ -112,19 +112,19 @@ Starting at login is not built in yet on macOS. To remove it, quit and delete th
 1. Extract it into `~/.local/share`:
 
    ```sh
-   tar -xzf ClaudeUsageWidget-linux-x64-*.tar.gz -C ~/.local/share
-   nohup ~/.local/share/ClaudeUsageWidget/ClaudeUsageWidget >/dev/null 2>&1 &
+   tar -xzf AiUsageWidget-linux-x64-*.tar.gz -C ~/.local/share
+   nohup ~/.local/share/AiUsageWidget/AiUsageWidget >/dev/null 2>&1 &
    ```
 
 2. The ring appears in the panel. If it doesn't, your desktop needs status icon support; on GNOME, turn on the AppIndicator extension.
 
-To start it at login, save this as `~/.config/autostart/claude-usage-widget.desktop`, with your user name in `Exec`:
+To start it at login, save this as `~/.config/autostart/ai-usage-widget.desktop`, with your user name in `Exec`:
 
 ```ini
 [Desktop Entry]
 Type=Application
 Name=Claude Usage Widget
-Exec=/home/YOU/.local/share/ClaudeUsageWidget/ClaudeUsageWidget
+Exec=/home/YOU/.local/share/AiUsageWidget/AiUsageWidget
 X-GNOME-Autostart-enabled=true
 ```
 

@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>ClaudeUsageWidget</AssemblyName>
+    <AssemblyName>AiUsageWidget</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

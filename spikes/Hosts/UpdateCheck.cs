@@ -31,19 +31,20 @@ public static class UpdateCheck
 {
     #region Constants
 
-    private const string RELEASES_URL = "https://api.github.com/repos/exendahal/claude-usage-widget/releases?per_page=20";
+    private const string APP_NAME = "AiUsageWidget";
+    private const string RELEASES_URL = "https://api.github.com/repos/exendahal/ai-usage-widget/releases?per_page=20";
 
     // GitHub's API rejects requests without a User-Agent.
     private static readonly HttpClient HTTP = new()
     {
         Timeout = TimeSpan.FromSeconds(15),
-        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("ClaudeUsageWidget", "1") } },
+        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue(APP_NAME, "1") } },
     };
 
     private static readonly HttpClient DOWNLOAD = new()
     {
         Timeout = TimeSpan.FromMinutes(10),
-        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue("ClaudeUsageWidget", "1") } },
+        DefaultRequestHeaders = { UserAgent = { new ProductInfoHeaderValue(APP_NAME, "1") } },
     };
 
     private const string OLD_SUFFIX = ".old";
@@ -103,7 +104,7 @@ public static class UpdateCheck
             return false;
         }
 
-        string work = Path.Combine(Path.GetTempPath(), "ClaudeUsageWidget-update");
+        string work = Path.Combine(Path.GetTempPath(), $"{APP_NAME}-update");
         string old = exe + OLD_SUFFIX;
         try
         {
@@ -142,7 +143,8 @@ public static class UpdateCheck
                 await TarFile.ExtractToDirectoryAsync(gzip, extracted, true, cancellationToken);
             }
 
-            string fresh = Path.Combine(extracted, "ClaudeUsageWidget", Path.GetFileName(exe));
+            // Copies installed before the rename are still called ClaudeUsageWidget; the update keeps that file name.
+            string fresh = Path.Combine(extracted, APP_NAME, APP_NAME + (OperatingSystem.IsWindows() ? ".exe" : ""));
             if (!File.Exists(fresh))
             {
                 return false;
@@ -197,7 +199,7 @@ public static class UpdateCheck
     }
 
     /// <summary>
-    /// Finds this platform's download in a release, such as "ClaudeUsageWidget-windows-x64-1.3.0.zip".
+    /// Finds this platform's download in a release, such as "AiUsageWidget-windows-x64-1.3.0.zip".
     /// </summary>
     /// <param name="release">One release from GitHub's API.</param>
     private static (string? Url, string? Digest) FindAsset(JsonElement release)
@@ -216,7 +218,7 @@ public static class UpdateCheck
 
         foreach (JsonElement asset in assets.EnumerateArray())
         {
-            if ((asset.GetProperty("name").GetString() ?? "").StartsWith($"ClaudeUsageWidget-{os}-{arch}-", StringComparison.Ordinal))
+            if ((asset.GetProperty("name").GetString() ?? "").StartsWith($"{APP_NAME}-{os}-{arch}-", StringComparison.Ordinal))
             {
                 string? digest = asset.TryGetProperty("digest", out JsonElement d) && (d.ValueKind == JsonValueKind.String) ? d.GetString() : null;
                 return (asset.GetProperty("browser_download_url").GetString(), digest);

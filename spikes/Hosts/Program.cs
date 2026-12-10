@@ -45,7 +45,8 @@ public static class Program
     private static void CloseOtherCopies()
     {
         using Process self = Process.GetCurrentProcess();
-        foreach (Process other in Process.GetProcessesByName(self.ProcessName))
+        // ClaudeUsageWidget is the app's name before the rename.
+        foreach (Process other in Process.GetProcessesByName(self.ProcessName).Concat(Process.GetProcessesByName("ClaudeUsageWidget")).DistinctBy(p => p.Id))
         {
             using (other)
             {
