@@ -60,7 +60,8 @@ public static class NotchView
     /// can't be read.
     /// </summary>
     /// <param name="providers">Tools to show.</param>
-    public static Control CreatePanel(IReadOnlyList<UsageProvider> providers)
+    /// <param name="options">The panel's menu button, shown in the footer, or null for no menu.</param>
+    public static Control CreatePanel(IReadOnlyList<UsageProvider> providers, Control? options)
     {
         var body = new StackPanel { Spacing = 14 };
 
@@ -114,7 +115,15 @@ public static class NotchView
             body.Children.Add(rows);
         }
 
-        body.Children.Add(Line(UsageFlyout.FormatUpdated(UsageFlyout.LastUpdated(providers)), 10, FontWeight.Normal, DIM_TEXT));
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        footer.Children.Add(Line(UsageFlyout.FormatUpdated(UsageFlyout.LastUpdated(providers)), 10, FontWeight.Normal, DIM_TEXT));
+        if (options is not null)
+        {
+            Grid.SetColumn(options, 1);
+            footer.Children.Add(options);
+        }
+
+        body.Children.Add(footer);
 
         return new Border
         {

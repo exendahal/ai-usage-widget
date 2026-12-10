@@ -112,6 +112,12 @@ public sealed class MacNotchHost
     public bool IsExpanded => _Expanded;
 
     /// <summary>
+    /// Holds the panel open regardless of where the pointer is, while something the panel owns is up, such as its
+    /// menu. The menu sits outside the panel, so without this the panel would fold up underneath it.
+    /// </summary>
+    public bool KeepOpen { get; set; }
+
+    /// <summary>
     /// Raised when the panel opens or closes, so the content can be rebuilt for the new state.
     /// </summary>
     public event EventHandler? ExpandedChanged;
@@ -213,16 +219,21 @@ public sealed class MacNotchHost
     /// Replaces what the widget draws. The hairline shows at rest and the panel while open; both are measured here,
     /// so the window is only ever as big as what it draws.
     /// </summary>
-    /// <param name="hairline">The resting gauge, drawn flush under the notch.</param>
+    /// <param name="hairline">The resting gauge drawn flush under the notch, or null to leave the notch untouched
+    /// until the pointer arrives.</param>
     /// <param name="panel">The panel shown while the pointer is in the notch.</param>
-    public void SetContent(Control hairline, Control panel)
+    public void SetContent(Control? hairline, Control panel)
     {
         _Hairline = hairline;
         _PanelContent = panel;
         _Root.Children.Clear();
-        _Root.Children.Add(hairline);
+        if (hairline is not null)
+        {
+            _Root.Children.Add(hairline);
+            hairline.IsVisible = !_Expanded;
+        }
+
         _Root.Children.Add(panel);
-        hairline.IsVisible = !_Expanded;
         panel.IsVisible = _Expanded;
         ApplyFrame();
     }
@@ -264,6 +275,12 @@ public sealed class MacNotchHost
 
         if (!_Window.IsVisible)
         {
+            return;
+        }
+
+        if (_Expanded && KeepOpen)
+        {
+            _LeftAt = null;
             return;
         }
 
@@ -348,7 +365,9 @@ public sealed class MacNotchHost
         }
 
         double width = _Notch.Width;
-        double height = REST_HEIGHT;
+
+        // With no gauge to draw there is nothing to be seen at rest, so the window shrinks to nothing.
+        double height = _Hairline is null ? 1 : REST_HEIGHT;
         if (_Expanded && (_PanelContent is not null))
         {
             _PanelContent.Measure(Size.Infinity);
@@ -405,6 +424,28 @@ public sealed class MacNotchHost
             Origin = new NSPoint { X = _Notch.Left, Y = _Notch.Bottom - REST_HEIGHT },
             Size = new NSSize { Width = _Notch.Width, Height = REST_HEIGHT + 40 },
         };
+    }
+
+    /// <summary>
+    /// Lifts every window this app owns to the status level. A menu opened from the panel is a window of its own,
+    /// which Avalonia leaves at the ordinary level, so it would otherwise open behind whatever the panel hangs over.
+    /// </summary>
+    public static void RaiseOwnWindows()
+    {
+        try
+        {
+            IntPtr app = Send(GetClass("NSApplication"), Sel("sharedApplication"));
+            IntPtr windows = Send(app, Sel("windows"));
+            long count = SendCount(windows, Sel("count")).ToInt64();
+            for (long i = 0; i < count; i++)
+            {
+                SendLong(SendIndex(windows, Sel("objectAtIndex:"), new IntPtr(i)), Sel("setLevel:"), STATUS_WINDOW_LEVEL);
+            }
+        }
+        catch (Exception ex) when ((ex is DllNotFoundException) || (ex is EntryPointNotFoundException))
+        {
+            // The menu still opens, just possibly behind something.
+        }
     }
 
     /// <summary>

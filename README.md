@@ -16,15 +16,16 @@ The widget shows the plan limits of **Claude** (through Claude Code) and **Codex
 - Hover for a quick summary of the session and weekly figures.
 - Right-click it for Refresh now and Quit.
 
-**The notch widget** (MacBooks with a notch) hangs from the bottom edge of the notch: one slim gauge per tool,
-filling as you use up the current session.
+**The notch widget** (MacBooks with a notch) leaves the notch untouched until you ask it for something.
 
-- At rest it is only a few pixels tall, in the dead space under the camera housing. It takes no clicks, so nothing
-  it covers becomes harder to reach.
 - Rest the pointer on the notch and a panel drops down with each tool's session and weekly figures and when they
   reset. Move away and it folds back up.
 - It opens on its own for a couple of seconds only when something is worth seeing: a session passing 80%, or one
   that has just reset.
+- The panel's ··· menu opens the full usage card, refreshes the figures, chooses which tools to show, and quits.
+- **Show gauge under the notch**, in that menu, keeps a slim gauge per tool hanging from the notch at all times,
+  in the dead space under the camera housing. It takes no clicks, so nothing it covers is harder to reach.
+- **Show in menu bar**, also there, turns the menu bar ring off when the notch is the only place you want it.
 - It gets out of the way with the menu bar, so full-screen apps, games and presentations are left alone.
 
 **The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. For each tool it shows:
@@ -123,8 +124,9 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
    ```
 
    Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
-3. Double-click the app. It has no Dock icon and no window: on a MacBook with a notch the gauge appears under the
-   notch, and the ring appears in the menu bar. Click the ring for the card, and use the card's ··· menu to quit.
+3. Double-click the app. It has no Dock icon and no window: a ring appears in the menu bar, and on a MacBook with
+   a notch you can rest the pointer on the notch for the figures. Click the ring for the card, and use either ···
+   menu to quit.
 
 Starting at login is not built in yet on macOS. To remove it, quit and delete the folder.
 
