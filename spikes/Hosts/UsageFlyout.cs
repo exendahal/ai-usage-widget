@@ -228,7 +228,7 @@ public sealed class UsageFlyout : Window
         var quit = new MenuItem { Header = "Quit" };
         quit.Click += (_, _) => _Quit();
         Button more = IconButton("More options", new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = foreground });
-        var options = new MenuFlyout();
+        var options = new MenuFlyout { Items = { new MenuItem { Header = $"AI Usage Widget {UpdateCheck.CurrentVersion()}", IsEnabled = false }, new Separator() } };
         foreach (UsageProvider provider in _All)
         {
             var show = new MenuItem { Header = $"Show {provider.Name}", ToggleType = MenuItemToggleType.CheckBox, IsChecked = !provider.Hidden, IsEnabled = provider.Hidden || (_All.Count(p => !p.Hidden) > 1) };

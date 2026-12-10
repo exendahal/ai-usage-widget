@@ -253,7 +253,7 @@ public static class UpdateCheck
     /// <summary>
     /// The running build's version, such as "1.0.0-beta", from the version the build was given.
     /// </summary>
-    private static string CurrentVersion()
+    public static string CurrentVersion()
     {
         string? informational = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         return (informational ?? "0.0.0").Split('+')[0];

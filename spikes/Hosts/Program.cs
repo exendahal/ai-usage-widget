@@ -341,6 +341,7 @@ public sealed class App : Application
         }
 
         menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(new NativeMenuItem($"AI Usage Widget {UpdateCheck.CurrentVersion()}") { IsEnabled = false });
         menu.Items.Add(quitItem);
         return menu;
     }
