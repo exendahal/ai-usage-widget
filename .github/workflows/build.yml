@@ -79,6 +79,14 @@ jobs:
             7z a -tzip "../AiUsageWidget-$V.zip" AiUsageWidget > /dev/null
             7z a -tzip "../ClaudeUsageWidget-$V.zip" ClaudeUsageWidget > /dev/null
             echo "files=*Widget-$V.zip" >> "$GITHUB_OUTPUT"
+          elif [ "${{ runner.os }}" = "macOS" ]; then
+            # macOS ships an .app bundle: without one the program has no identity, keeps a Dock icon, and the
+            # usage card can be hidden the moment it opens.
+            cp AiUsageWidget/AiUsageWidget ClaudeUsageWidget/ClaudeUsageWidget
+            ../spikes/Hosts/macos/make-bundle.sh AiUsageWidget/AiUsageWidget "${{ steps.version.outputs.number }}" .
+            tar -czf "../AiUsageWidget-$V.tar.gz" AiUsageWidget.app
+            tar -czf "../ClaudeUsageWidget-$V.tar.gz" ClaudeUsageWidget
+            echo "files=*Widget-$V.tar.gz" >> "$GITHUB_OUTPUT"
           else
             cp AiUsageWidget/AiUsageWidget ClaudeUsageWidget/ClaudeUsageWidget
             tar -czf "../AiUsageWidget-$V.tar.gz" AiUsageWidget
