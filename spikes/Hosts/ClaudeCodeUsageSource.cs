@@ -42,6 +42,9 @@ public static class ClaudeCodeUsageSource
 
     private static readonly string[] WHEN_FORMATS = { "MMM d, h:mmtt", "MMM d, htt", "h:mmtt", "htt" };
 
+    // Claude Code has written the date and time apart as both "Nov 30, 9:34pm" and "Dec 11 at 1:35am".
+    private static readonly Regex DATE_SEPARATOR = new(@"\s+at\s+", RegexOptions.CultureInvariant);
+
     #endregion
 
     #region Methods
@@ -193,13 +196,14 @@ public static class ClaudeCodeUsageSource
         }
 
         DateTime zoneNow = TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone);
-        if (!DateTime.TryParseExact(when.Trim(), WHEN_FORMATS, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed))
+        string text = DATE_SEPARATOR.Replace(when.Trim(), ", ");
+        if (!DateTime.TryParseExact(text, WHEN_FORMATS, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed))
         {
             return null;
         }
 
         // TryParseExact fills a missing date with today and a missing year with this year; use the zone's today and year.
-        bool hasDate = when.Contains(',');
+        bool hasDate = text.Contains(',');
         var local = new DateTime(zoneNow.Year, hasDate ? parsed.Month : zoneNow.Month, hasDate ? parsed.Day : zoneNow.Day, parsed.Hour, parsed.Minute, 0, DateTimeKind.Unspecified);
         if (local < zoneNow.AddDays(-1))
         {
@@ -228,6 +232,11 @@ public static class ClaudeCodeUsageSource
         Check(s.SessionResetsAt.ToUniversalTime() == new DateTime(2026, 11, 30, 15, 49, 0, DateTimeKind.Utc), $"session reset {s.SessionResetsAt.ToUniversalTime():o}");
         Check(s.WeeklyPercent == 59, "weekly %");
         Check(s.WeeklyResetsAt!.Value.ToUniversalTime() == new DateTime(2026, 12, 4, 9, 59, 0, DateTimeKind.Utc), "weekly reset");
+
+        // The same figures with the wording Claude Code uses now must land on the same moment.
+        UsageSnapshot spelled = Parse(sample.Replace("Nov 30, 9:34pm", "Nov 30 at 9:34pm").Replace("Dec 4, 3:44pm", "Dec 4 at 3:44pm"), now);
+        Check(spelled.SessionResetsAt == s.SessionResetsAt, $"session reset with \"at\" {spelled.SessionResetsAt:o}");
+        Check(spelled.WeeklyResetsAt == s.WeeklyResetsAt, "weekly reset with \"at\"");
 
         UsageSnapshot rollover = Parse(sample.Replace("Dec 4", "Jan 2"), new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc));
         Check(rollover.WeeklyResetsAt!.Value.ToUniversalTime().Year == 2027, "year rollover");
