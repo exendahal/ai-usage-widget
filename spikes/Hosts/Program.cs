@@ -28,11 +28,11 @@ public static class Program
             return;
         }
 
-        // Started as `dotnet AiUsageWidget.dll`, this process is "dotnet": closing others by that name or pointing
-        // start at login at dotnet.exe would hit unrelated programs.
+        CloseOtherCopies();
+
+        // Started as `dotnet AiUsageWidget.dll`, pointing start at login at dotnet.exe would run nothing useful.
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "dotnet")
         {
-            CloseOtherCopies();
             UpdateCheck.RemoveReplacedCopy();
             if (OperatingSystem.IsWindows())
             {
@@ -51,8 +51,9 @@ public static class Program
     private static void CloseOtherCopies()
     {
         using Process self = Process.GetCurrentProcess();
-        // ClaudeUsageWidget is the app's name before the rename.
-        foreach (Process other in Process.GetProcessesByName(self.ProcessName).Concat(Process.GetProcessesByName("ClaudeUsageWidget")).DistinctBy(p => p.Id))
+        // By the app's names, not this process's: started as `dotnet AiUsageWidget.dll` it is "dotnet", shared with
+        // unrelated programs. ClaudeUsageWidget is the app's name before the rename.
+        foreach (Process other in Process.GetProcessesByName(typeof(Program).Assembly.GetName().Name).Concat(Process.GetProcessesByName("ClaudeUsageWidget")))
         {
             using (other)
             {
