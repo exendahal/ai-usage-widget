@@ -1,30 +1,36 @@
 # AI Usage Widget
 
-See your Claude and Codex usage at a glance, on your taskbar or menu bar, without opening either. Show one or both from the ··· menu. Runs on Windows, macOS and Linux.
+See your Claude and Codex usage at a glance, on your taskbar or menu bar, without opening either. Runs on Windows, macOS and Linux.
 
-![Usage card with session and weekly limits](docs/overview.png)
+![Usage card with Claude and Codex session and weekly limits](docs/overview.png)
 
 ## What it shows
 
-**The pill** (Windows 11) sits in the taskbar next to the tray icons. It shows how much of your current five-hour session you have used and when it resets.
+The widget shows the plan limits of **Claude** (through Claude Code) and **Codex** (through the Codex CLI): how much of the current five-hour session and of the week you have used, and when each resets. It shows each tool you have installed; you can also choose to show only one.
 
-![Taskbar pill](docs/pill.png)
+**The pill** (Windows 11) sits in the taskbar next to the tray icons, with one ring per tool showing how much of its current session you have used and when it resets.
 
-- The ring is clay orange and turns amber from 80%.
+![Taskbar pill with Claude and Codex](docs/pill.png)
+
+- Claude's ring is clay orange and Codex's is indigo; either turns amber from 80%.
 - Hover for a quick summary of the session and weekly figures.
 - Right-click it for Refresh now and Quit.
 
-**The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. It shows:
+**The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. For each tool it shows:
 
 - Current session: percentage used, a progress bar and when it resets.
-- Weekly limit across all models: percentage used and the reset day and time.
-- When the figures were last updated, a Refresh button and a link to your usage settings on claude.ai.
+- Weekly limit: percentage used and the reset day and time.
+- A link to that tool's usage page: claude.ai for Claude, chatgpt.com for Codex.
 
-Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
+At the bottom it says when the figures were last updated, and the top has a Refresh button. Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
 
-**The tray, menu bar or panel icon** shows the same ring with the session percentage inside. On macOS it is black and white so it fits the menu bar; click it for the card, and use the card's ··· menu to quit. On Windows and Linux its menu lists the session and weekly figures, with Refresh now, Open usage settings and Quit (plus Start at login on Windows).
+**The tray, menu bar or panel icon** shows a ring with a session percentage inside: that of whichever tool is closest to its limit. On macOS it is black and white so it fits the menu bar; click it for the card, and use the card's ··· menu to quit. On Windows and Linux its menu lists each tool's session and weekly figures, with Refresh now, a link to each usage page and Quit (plus Start at login on Windows).
 
-**When something needs your attention**, such as Claude Code not being signed in, the ring changes to an amber warning triangle. The card and the menu say what is wrong and what to do, with a button to copy the command and a Check now button.
+**When something needs your attention**, such as Codex not being signed in, that tool's ring changes to an amber warning triangle. The card and the menu say what is wrong and what to do, with a button to copy the command and a Check now button.
+
+### Show Claude, Codex or both
+
+Tick or untick **Show Claude** and **Show Codex** in the card's ··· menu, or in the tray icon's menu on Windows and Linux. At least one stays shown. A hidden tool is not checked at all, and the widget remembers your choice. A tool that is not installed is left out on its own.
 
 ## Platforms
 
@@ -41,30 +47,35 @@ macOS and Linux builds are new and not yet tested on real machines. Please open 
 
 ## How it gets your usage
 
-Everything happens on your computer, through Claude Code.
+The widget asks the tools you already have installed, on your computer. Every two minutes:
 
-1. Every two minutes the widget runs Claude Code's built-in `/usage` command, the same one you can type in a Claude Code session.
-2. `/usage` is a local command: it does not send a prompt and uses no tokens.
-3. The widget reads the session and weekly figures from the result and shows them. Between checks, the reset countdown keeps ticking on its own.
+- **Claude:** it runs Claude Code's built-in `/usage` command, the same one you can type in a Claude Code session. `/usage` does not send a prompt and uses no tokens.
+- **Codex:** it starts the Codex CLI's local app server (`codex app-server`) and asks it for your account's rate limits, the figures Codex shows under `/status`. This sends no prompt and uses none of your limits.
 
-The widget never asks for your password and stores no tokens, cookies or keys. Claude Code handles sign-in, as it already does. Your usage figures are not sent anywhere.
+It reads the session and weekly figures from the answers and shows them. Between checks, the reset countdowns keep ticking on their own.
+
+The widget never asks for your password and stores no tokens, cookies or keys. Claude Code and Codex handle sign-in, as they already do. Your usage figures are not sent anywhere.
 
 Twice a day it also asks GitHub whether a newer release is out. That request carries nothing about you or your usage. When there is one, a dot appears on the pill, and the card and menu offer to update. Update downloads the release's file for your computer, checks it against the SHA-256 checksum GitHub publishes for it, replaces the program and restarts it. Nothing installs without that click. If the update can't be installed in place, it opens the release page instead.
 
-Usage on claude.ai, the desktop app and Claude Code all counts toward the same limits, so the numbers cover all of them.
+Usage on claude.ai, the desktop app and Claude Code all counts toward the same Claude limits, and Codex in the terminal, your editor and the cloud toward the same Codex limits, so the numbers cover all of them.
 
-If the widget can't read your usage, it says so instead of showing an old or guessed number:
+If the widget can't read a tool's usage, it says so instead of showing an old or guessed number:
 
 | Message | What to do |
 | --- | --- |
-| Install Claude Code | Install Claude Code so the `claude` command is available. |
-| Not signed in | In a terminal, run `claude`, then type `/login` and sign in with your Claude account. Press Check now when done. |
-| Can't read usage | Claude Code's output changed or the check timed out; try Refresh. |
+| Claude Code not found | Install Claude Code so the `claude` command is available, or hide Claude. |
+| Codex not found | Install the Codex CLI so the `codex` command is available, or hide Codex. |
+| Not signed in (Claude) | In a terminal, run `claude`, then type `/login` and sign in with your Claude account. Press Check now when done. |
+| Not signed in (Codex) | In a terminal, run `codex login` and sign in with your ChatGPT account. Press Check now when done. |
+| Can't read usage | The tool's answer changed or the check timed out; try Refresh. |
 
 ## Requirements
 
 - Windows 10 or 11, macOS, or Linux (x64; Windows and macOS also on Arm).
-- Claude Code installed and signed in with a Pro, Max or Team plan.
+- At least one of:
+  - Claude Code, signed in with a Claude Pro, Max or Team plan.
+  - The Codex CLI, signed in with a ChatGPT plan that includes Codex. Signing in with an API key has no plan limits to show.
 
 ## Install
 
@@ -123,7 +134,7 @@ To start it at login, save this as `~/.config/autostart/ai-usage-widget.desktop`
 ```ini
 [Desktop Entry]
 Type=Application
-Name=Claude Usage Widget
+Name=AI Usage Widget
 Exec=/home/YOU/.local/share/AiUsageWidget/AiUsageWidget
 X-GNOME-Autostart-enabled=true
 ```
