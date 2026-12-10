@@ -172,6 +172,9 @@ public sealed class App : Application
     private readonly NativeMenuItem _UpdatedItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _RefreshItem = new();
     private readonly NativeMenuItem _UpdateItem = new() { IsVisible = false };
+    private readonly NativeMenuItem _CardItem = new("Open usage card");
+    private readonly NativeMenuItem _GaugeItem = new("Show gauge under the notch") { ToggleType = NativeMenuItemToggleType.CheckBox, IsVisible = false };
+    private readonly NativeMenuItem _MenuBarItem = new("Show in menu bar") { ToggleType = NativeMenuItemToggleType.CheckBox, IsVisible = false };
 
     private readonly UsageProvider[] _Providers =
     {
@@ -238,18 +241,6 @@ public sealed class App : Application
         LoadHidden();
         LoadSettings();
 
-        if (OperatingSystem.IsMacOS())
-        {
-            // A macOS status item with a menu never reports clicks, so it gets no menu and opens the card instead.
-            MacOSProperties.SetIsTemplateIcon(_Tray, true);
-        }
-        else
-        {
-            _Tray.Menu = BuildMenu(lifetime);
-        }
-
-        TrayIcon.SetIcons(this, new TrayIcons { _Tray });
-
         _Pill = new Window
         {
             SystemDecorations = SystemDecorations.None,
@@ -284,6 +275,17 @@ public sealed class App : Application
         // Both have to be settled before the first render: the pill decides what the tray icon shows, and the notch
         // decides whether there is a gauge to fill and which choices the menu offers.
         StartNotch();
+
+        if (OperatingSystem.IsMacOS())
+        {
+            MacOSProperties.SetIsTemplateIcon(_Tray, true);
+        }
+
+        // A macOS status item with a menu reports no clicks, so the menu carries Open usage card rather than the
+        // click doing it. Built after the notch, so it knows whether the notch widget is there to offer its choices.
+        _Tray.Menu = BuildMenu(lifetime);
+        TrayIcon.SetIcons(this, new TrayIcons { _Tray });
+
         Render();
         if (_PillInTaskbar && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
@@ -356,6 +358,8 @@ public sealed class App : Application
         menu.Items.Add(_UpdatedItem);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(_RefreshItem);
+        _CardItem.Click += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), Shown());
+        menu.Items.Add(_CardItem);
         foreach (UsageProvider provider in _Providers)
         {
             menu.Items.Add(provider.CopyItem);
@@ -373,6 +377,23 @@ public sealed class App : Application
             menu.Items.Add(provider.ShowItem);
         }
 
+        // Only where the notch widget can stand in for the status icon may the status icon be turned off.
+        _GaugeItem.IsVisible = _Notch is not null;
+        _MenuBarItem.IsVisible = _Notch is not null;
+        _GaugeItem.Click += (_, _) =>
+        {
+            _NotchGauge = !_NotchGauge;
+            SaveSettings();
+            Render();
+        };
+        _MenuBarItem.Click += (_, _) =>
+        {
+            _MenuBarHidden = !_MenuBarHidden;
+            SaveSettings();
+            Render();
+        };
+        menu.Items.Add(_GaugeItem);
+        menu.Items.Add(_MenuBarItem);
 
         if (OperatingSystem.IsWindows())
         {
@@ -887,11 +908,14 @@ public sealed class App : Application
         _Tray.IsVisible = (_Notch is null) || !_MenuBarHidden;
 
         // Rebuilding the panel under its own open menu would close it.
+        _GaugeItem.IsChecked = _NotchGauge;
+        _MenuBarItem.IsChecked = !_MenuBarHidden;
+
+        // Rebuilding the panel under its own open menu would close it.
         if (OperatingSystem.IsMacOS() && (_Notch is not null) && !_Notch.KeepOpen)
         {
-            _Notch.SetContent(
-                _NotchGauge ? NotchView.CreateHairline(shown, _NotchGeometry.Width) : null,
-                NotchView.CreatePanel(shown, BuildNotchMenu()));
+            _Notch.AlwaysShowGauge = _NotchGauge;
+            _Notch.SetContent(NotchView.CreateHairline(shown, _NotchGeometry.Width), NotchView.CreatePanel(shown, BuildNotchMenu()));
         }
 
         if (_Flyout?.IsVisible == true)

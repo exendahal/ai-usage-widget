@@ -14,9 +14,10 @@ namespace Hosts;
 /// <param name="Left">Left edge of the notch.</param>
 /// <param name="Width">Width of the notch.</param>
 /// <param name="Bottom">Bottom edge of the notch, where the widget hangs from.</param>
+/// <param name="Height">Height of the notch, from its bottom edge to the top of the screen.</param>
 /// <param name="ScreenLeft">Left edge of the screen holding the notch.</param>
 /// <param name="ScreenWidth">Width of that screen.</param>
-public readonly record struct NotchGeometry(double Left, double Width, double Bottom, double ScreenLeft, double ScreenWidth)
+public readonly record struct NotchGeometry(double Left, double Width, double Bottom, double Height, double ScreenLeft, double ScreenWidth)
 {
     /// <summary>
     /// Middle of the notch, which the widget is centred on.
@@ -67,6 +68,17 @@ public sealed class MacNotchHost
     /// </summary>
     private const double LEAVE_MARGIN = 12;
 
+    /// <summary>
+    /// How far below the notch counts as being on the gauge. Wider than the gauge itself, which is only a few
+    /// pixels tall and would be a cruel thing to ask anyone to hit.
+    /// </summary>
+    private const double LINE_REACH = 26;
+
+    /// <summary>
+    /// How long the pointer must be on the gauge before the panel opens.
+    /// </summary>
+    private static readonly TimeSpan LINE_DWELL = TimeSpan.FromMilliseconds(140);
+
     #endregion
 
     #region Variables
@@ -78,8 +90,9 @@ public sealed class MacNotchHost
     private NotchGeometry _Notch;
     private Control? _Hairline;
     private Control? _PanelContent;
-    private bool _Expanded;
+    private Stage _Stage;
     private DateTime? _InNotchSince;
+    private DateTime? _OnLineSince;
     private DateTime? _LeftAt;
     private DateTime _GlanceUntil = DateTime.MinValue;
     private IntPtr _NsWindow;
@@ -107,9 +120,35 @@ public sealed class MacNotchHost
     #region Properties
 
     /// <summary>
+    /// How much of the widget is showing.
+    /// </summary>
+    private enum Stage
+    {
+        /// <summary>Nothing drawn; the notch is left as it is.</summary>
+        Hidden,
+
+        /// <summary>The gauge hangs under the notch.</summary>
+        Gauge,
+
+        /// <summary>The panel is down.</summary>
+        Panel,
+    }
+
+    /// <summary>
     /// True while the panel is open, whether from the pointer or from a glance.
     /// </summary>
-    public bool IsExpanded => _Expanded;
+    public bool IsExpanded => _Stage == Stage.Panel;
+
+    /// <summary>
+    /// True to keep the gauge under the notch at all times, instead of bringing it out only once the pointer
+    /// reaches the notch.
+    /// </summary>
+    public bool AlwaysShowGauge { get; set; }
+
+    /// <summary>
+    /// What the widget falls back to once the pointer leaves.
+    /// </summary>
+    private Stage Resting => AlwaysShowGauge ? Stage.Gauge : Stage.Hidden;
 
     /// <summary>
     /// Holds the panel open regardless of where the pointer is, while something the panel owns is up, such as its
@@ -163,7 +202,7 @@ public sealed class MacNotchHost
                     continue;
                 }
 
-                return new NotchGeometry(notchLeft, notchRight - notchLeft, frame.Origin.Y + frame.Size.Height - safe.Top, frame.Origin.X, frame.Size.Width);
+                return new NotchGeometry(notchLeft, notchRight - notchLeft, frame.Origin.Y + frame.Size.Height - safe.Top, safe.Top, frame.Origin.X, frame.Size.Width);
             }
         }
         catch (Exception ex) when ((ex is DllNotFoundException) || (ex is EntryPointNotFoundException))
@@ -219,22 +258,17 @@ public sealed class MacNotchHost
     /// Replaces what the widget draws. The hairline shows at rest and the panel while open; both are measured here,
     /// so the window is only ever as big as what it draws.
     /// </summary>
-    /// <param name="hairline">The resting gauge drawn flush under the notch, or null to leave the notch untouched
-    /// until the pointer arrives.</param>
-    /// <param name="panel">The panel shown while the pointer is in the notch.</param>
-    public void SetContent(Control? hairline, Control panel)
+    /// <param name="hairline">The gauge drawn flush under the notch.</param>
+    /// <param name="panel">The panel shown once the pointer reaches the gauge.</param>
+    public void SetContent(Control hairline, Control panel)
     {
         _Hairline = hairline;
         _PanelContent = panel;
         _Root.Children.Clear();
-        if (hairline is not null)
-        {
-            _Root.Children.Add(hairline);
-            hairline.IsVisible = !_Expanded;
-        }
-
+        _Root.Children.Add(hairline);
         _Root.Children.Add(panel);
-        panel.IsVisible = _Expanded;
+        hairline.IsVisible = _Stage == Stage.Gauge;
+        panel.IsVisible = _Stage == Stage.Panel;
         ApplyFrame();
     }
 
@@ -245,7 +279,7 @@ public sealed class MacNotchHost
     public void Glance()
     {
         _GlanceUntil = DateTime.UtcNow + GLANCE_DURATION;
-        SetExpanded(true);
+        SetStage(Stage.Panel);
     }
 
     /// <summary>
@@ -261,8 +295,8 @@ public sealed class MacNotchHost
     }
 
     /// <summary>
-    /// Opens the panel while the pointer rests in the notch and closes it once it leaves, and ends a glance when its
-    /// moment is up.
+    /// Walks the widget through its stages as the pointer arrives and leaves: the notch brings out the gauge, the
+    /// gauge brings down the panel, and leaving all of them folds it away again.
     /// </summary>
     private void Follow()
     {
@@ -278,7 +312,12 @@ public sealed class MacNotchHost
             return;
         }
 
-        if (_Expanded && KeepOpen)
+        if ((_Stage == Stage.Hidden) && AlwaysShowGauge)
+        {
+            SetStage(Stage.Gauge);
+        }
+
+        if ((_Stage == Stage.Panel) && KeepOpen)
         {
             _LeftAt = null;
             return;
@@ -286,69 +325,111 @@ public sealed class MacNotchHost
 
         DateTime now = DateTime.UtcNow;
         NSPoint mouse = MouseLocation();
-        bool inside = _Expanded ? Grown(_Applied, LEAVE_MARGIN).Contains(mouse) : HoverZone().Contains(mouse);
+        bool onNotch = NotchZone().Contains(mouse);
+        bool onGauge = GaugeZone().Contains(mouse);
 
-        if (inside)
+        if (_Stage == Stage.Panel)
         {
-            _LeftAt = null;
-            _InNotchSince ??= now;
-            if (!_Expanded && ((now - _InNotchSince.Value) >= HOVER_DWELL))
+            // The notch and the gauge count as still being here. Leaving them out is what made the panel flicker:
+            // the panel hangs below the notch, so a pointer parked on the notch itself read as having left.
+            if (onNotch || onGauge || Grown(_Applied, LEAVE_MARGIN).Contains(mouse))
             {
-                SetExpanded(true);
+                _LeftAt = null;
+                return;
+            }
+
+            // A glance holds the panel open on its own until its moment is up, even with the pointer elsewhere.
+            if (now < _GlanceUntil)
+            {
+                return;
+            }
+
+            _LeftAt ??= now;
+            if ((now - _LeftAt.Value) >= LEAVE_DELAY)
+            {
+                SetStage(Resting);
             }
 
             return;
         }
 
-        _InNotchSince = null;
-        if (!_Expanded)
+        if (_Stage == Stage.Gauge)
         {
+            if (onGauge)
+            {
+                _LeftAt = null;
+                _OnLineSince ??= now;
+                if ((now - _OnLineSince.Value) >= LINE_DWELL)
+                {
+                    SetStage(Stage.Panel);
+                }
+
+                return;
+            }
+
+            _OnLineSince = null;
+            if (onNotch || (Resting == Stage.Gauge))
+            {
+                _LeftAt = null;
+                return;
+            }
+
+            _LeftAt ??= now;
+            if ((now - _LeftAt.Value) >= LEAVE_DELAY)
+            {
+                SetStage(Stage.Hidden);
+            }
+
             return;
         }
 
-        // A glance holds the panel open on its own until its moment is up, even with the pointer elsewhere.
-        if (now < _GlanceUntil)
+        // Nothing showing: only the notch itself brings the gauge out, so walking the pointer up to the menu bar
+        // passes through the gauge's strip without opening anything.
+        if (!onNotch)
         {
+            _InNotchSince = null;
             return;
         }
 
-        _LeftAt ??= now;
-        if ((now - _LeftAt.Value) >= LEAVE_DELAY)
+        _InNotchSince ??= now;
+        if ((now - _InNotchSince.Value) >= HOVER_DWELL)
         {
-            SetExpanded(false);
+            SetStage(Stage.Gauge);
         }
     }
 
     /// <summary>
-    /// Opens or closes the panel and resizes the window to match.
+    /// Moves to a stage, showing what belongs to it and resizing the window to match.
     /// </summary>
-    /// <param name="expanded">True to show the panel.</param>
-    private void SetExpanded(bool expanded)
+    /// <param name="stage">Stage to move to.</param>
+    private void SetStage(Stage stage)
     {
-        if (_Expanded == expanded)
+        if (_Stage == stage)
         {
             return;
         }
 
-        _Expanded = expanded;
+        _Stage = stage;
         _LeftAt = null;
-        if (!expanded)
+        _InNotchSince = null;
+        _OnLineSince = null;
+        if (stage != Stage.Panel)
         {
             _GlanceUntil = DateTime.MinValue;
         }
 
         if (_Hairline is not null)
         {
-            _Hairline.IsVisible = !expanded;
+            _Hairline.IsVisible = stage == Stage.Gauge;
         }
 
         if (_PanelContent is not null)
         {
-            _PanelContent.IsVisible = expanded;
+            _PanelContent.IsVisible = stage == Stage.Panel;
         }
 
-        // The hairline never takes a click; the open panel does, so its buttons work.
-        SetClickThrough(!expanded);
+        // Nothing but the open panel takes a click, so the gauge never gets in the way of what is under it.
+        SetClickThrough(stage != Stage.Panel);
         ApplyFrame();
         ExpandedChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -366,9 +447,9 @@ public sealed class MacNotchHost
 
         double width = _Notch.Width;
 
-        // With no gauge to draw there is nothing to be seen at rest, so the window shrinks to nothing.
-        double height = _Hairline is null ? 1 : REST_HEIGHT;
-        if (_Expanded && (_PanelContent is not null))
+        // Hidden, there is nothing to be seen, so the window shrinks to nothing.
+        double height = _Stage == Stage.Hidden ? 1 : REST_HEIGHT;
+        if ((_Stage == Stage.Panel) && (_PanelContent is not null))
         {
             _PanelContent.Measure(Size.Infinity);
             Size desired = _PanelContent.DesiredSize;
@@ -415,14 +496,26 @@ public sealed class MacNotchHost
     }
 
     /// <summary>
-    /// The area that opens the panel: the notch itself and the hairline hanging below it.
+    /// The notch itself, which brings out the gauge.
     /// </summary>
-    private NSRect HoverZone()
+    private NSRect NotchZone()
     {
         return new NSRect
         {
-            Origin = new NSPoint { X = _Notch.Left, Y = _Notch.Bottom - REST_HEIGHT },
-            Size = new NSSize { Width = _Notch.Width, Height = REST_HEIGHT + 40 },
+            Origin = new NSPoint { X = _Notch.Left, Y = _Notch.Bottom },
+            Size = new NSSize { Width = _Notch.Width, Height = _Notch.Height },
+        };
+    }
+
+    /// <summary>
+    /// The strip just under the notch where the gauge hangs, which brings down the panel.
+    /// </summary>
+    private NSRect GaugeZone()
+    {
+        return new NSRect
+        {
+            Origin = new NSPoint { X = _Notch.Left, Y = _Notch.Bottom - LINE_REACH },
+            Size = new NSSize { Width = _Notch.Width, Height = LINE_REACH },
         };
     }
 

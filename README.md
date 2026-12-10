@@ -16,15 +16,20 @@ The widget shows the plan limits of **Claude** (through Claude Code) and **Codex
 - Hover for a quick summary of the session and weekly figures.
 - Right-click it for Refresh now and Quit.
 
-**The notch widget** (MacBooks with a notch) leaves the notch untouched until you ask it for something.
+**The notch widget** (MacBooks with a notch) leaves the notch untouched until you ask, and opens in two steps so
+neither arrives by accident.
 
-- Rest the pointer on the notch and a panel drops down with each tool's session and weekly figures and when they
-  reset. Move away and it folds back up.
+- Rest the pointer on the notch, and a slim gauge per tool hangs from its bottom edge, in the dead space under the
+  camera housing.
+- Move down onto that gauge, and the panel drops with each tool's session and weekly figures and when they reset.
+  Move away and it folds back up.
+- Walking the pointer up to the menu bar passes through the gauge's strip without opening anything: only the notch
+  itself brings the gauge out.
 - It opens on its own for a couple of seconds only when something is worth seeing: a session passing 80%, or one
   that has just reset.
 - The panel's ··· menu opens the full usage card, refreshes the figures, chooses which tools to show, and quits.
-- **Show gauge under the notch**, in that menu, keeps a slim gauge per tool hanging from the notch at all times,
-  in the dead space under the camera housing. It takes no clicks, so nothing it covers is harder to reach.
+- **Show gauge under the notch**, in that menu, keeps the gauge hanging there at all times. Either way nothing but
+  the open panel takes a click, so what it covers is never harder to reach.
 - **Show in menu bar**, also there, turns the menu bar ring off when the notch is the only place you want it.
 - It gets out of the way with the menu bar, so full-screen apps, games and presentations are left alone.
 
@@ -36,13 +41,13 @@ The widget shows the plan limits of **Claude** (through Claude Code) and **Codex
 
 At the bottom it says when the figures were last updated, and the top has a Refresh button. Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
 
-**The tray, menu bar or panel icon** shows a ring with a session percentage inside: that of whichever tool is closest to its limit. On macOS it is black and white so it fits the menu bar; click it for the card, and use the card's ··· menu to quit. On Windows and Linux its menu lists each tool's session and weekly figures, with Refresh now, a link to each usage page and Quit (plus Start at login on Windows).
+**The tray, menu bar or panel icon** shows a ring with a session percentage inside: that of whichever tool is closest to its limit. On macOS it is black and white so it fits the menu bar. Its menu lists each tool's session and weekly figures, with Open usage card, Refresh now, a link to each usage page, which tools to show and Quit — plus Start at login on Windows, and the notch choices on a Mac that has a notch.
 
 **When something needs your attention**, such as Codex not being signed in, that tool's ring changes to an amber warning triangle. The card and the menu say what is wrong and what to do, with a button to copy the command and a Check now button.
 
 ### Show Claude, Codex or both
 
-Tick or untick **Show Claude** and **Show Codex** in the card's ··· menu, or in the tray icon's menu on Windows and Linux. At least one stays shown. A hidden tool is not checked at all, and the widget remembers your choice. A tool that is not installed is left out on its own.
+Tick or untick **Show Claude** and **Show Codex** in the card's ··· menu, in the status icon's menu, or in the notch panel's ··· menu. At least one stays shown. A hidden tool is not checked at all, and the widget remembers your choice. A tool that is not installed is left out on its own.
 
 ## Platforms
 
@@ -125,8 +130,8 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
 
    Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
 3. Double-click the app. It has no Dock icon and no window: a ring appears in the menu bar, and on a MacBook with
-   a notch you can rest the pointer on the notch for the figures. Click the ring for the card, and use either ···
-   menu to quit.
+   a notch you can rest the pointer on the notch for the figures. Click the ring for its menu, which has Open usage
+   card and Quit.
 
 Starting at login is not built in yet on macOS. To remove it, quit and delete the folder.
 
