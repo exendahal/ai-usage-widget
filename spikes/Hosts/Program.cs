@@ -42,6 +42,9 @@ public static class Program
 
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+
+            // Avalonia asks macOS for a Dock icon unless told otherwise, which the bundle's LSUIElement cannot undo.
+            .With(new MacOSPlatformOptions { ShowInDock = false })
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
@@ -199,6 +202,8 @@ public sealed class App : Application
     // Avalonia's input services and draws but never receives clicks.
     private Window _Pill = null!;
     private UsageFlyout _Flyout = null!;
+    private MacNotchHost? _Notch;
+    private NotchGeometry _NotchGeometry;
     private bool _Refreshing;
     private bool _PillInTaskbar;
 
@@ -265,6 +270,10 @@ public sealed class App : Application
 
         bool trayOnly = lifetime.Args?.Contains("--tray-only") ?? false;
         _PillInTaskbar = !trayOnly && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+
+        // Both have to be settled before the first render: the pill decides what the tray icon shows, and the notch
+        // decides whether there is a gauge to fill and which choices the menu offers.
+        StartNotch();
         Render();
         if (_PillInTaskbar && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
@@ -278,6 +287,34 @@ public sealed class App : Application
         _ = CheckForUpdateAsync();
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Hangs the widget from the notch, on a Mac that has one. Macs without a notch, and every other platform, are
+    /// left with the status icon alone.
+    /// </summary>
+    private void StartNotch()
+    {
+        if (!OperatingSystem.IsMacOS() || (MacNotchHost.Measure() is not NotchGeometry notch))
+        {
+            return;
+        }
+
+        _NotchGeometry = notch;
+        var window = new Window
+        {
+            SystemDecorations = SystemDecorations.None,
+            Background = Brushes.Transparent,
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Topmost = true,
+            CanResize = false,
+        };
+
+        _Notch = new MacNotchHost(window, notch);
+        _Notch.ExpandedChanged += (_, _) => Render();
+        _Notch.Start();
     }
 
     /// <summary>
@@ -359,6 +396,7 @@ public sealed class App : Application
         }
 
         _Refreshing = true;
+        double?[] before = _Providers.Select(p => p.Usage.Problem is null ? p.Usage.SessionPercent : (double?)null).ToArray();
         try
         {
             await Task.WhenAll(_Providers.Where(p => !p.Hidden).Select(async provider =>
@@ -370,11 +408,45 @@ public sealed class App : Application
                 }
             }));
 
+            NoticeChanges(before);
             Render();
         }
         finally
         {
             _Refreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Opens the notch panel for a moment when a figure has changed in a way worth seeing: a session that has just
+    /// passed 80%, or one that has just reset. Ordinary creep is left to the hairline.
+    /// </summary>
+    /// <param name="before">Each tool's session percentage before this read, or null when it had none.</param>
+    private void NoticeChanges(double?[] before)
+    {
+        // The analyzer needs the platform named here; _Notch only ever exists on macOS.
+        if ((_Notch is null) || !OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+
+        for (int i = 0; i < _Providers.Length; i++)
+        {
+            UsageSnapshot usage = _Providers[i].Usage;
+            if ((before[i] is not double was) || (usage.Problem is not null))
+            {
+                continue;
+            }
+
+            bool passedWarning = (was < RingView.APPROACHING_PERCENT) && (usage.SessionPercent >= RingView.APPROACHING_PERCENT);
+
+            // A session reset is the only thing that drops the figure sharply.
+            bool justReset = usage.SessionPercent < (was - 20);
+            if (passedWarning || justReset)
+            {
+                _Notch.Glance();
+                return;
+            }
         }
     }
 
@@ -637,6 +709,11 @@ public sealed class App : Application
         };
         string updateLine = update is null ? "" : $"\nVersion {update.Version} is available";
         ToolTip.SetTip(_Pill, string.Join("\n", pillTips) + updateLine);
+
+        if (OperatingSystem.IsMacOS() && (_Notch is not null))
+        {
+            _Notch.SetContent(NotchView.CreateHairline(shown, _NotchGeometry.Width), NotchView.CreatePanel(shown));
+        }
 
         if (_Flyout?.IsVisible == true)
         {

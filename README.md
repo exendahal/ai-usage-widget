@@ -16,6 +16,17 @@ The widget shows the plan limits of **Claude** (through Claude Code) and **Codex
 - Hover for a quick summary of the session and weekly figures.
 - Right-click it for Refresh now and Quit.
 
+**The notch widget** (MacBooks with a notch) hangs from the bottom edge of the notch: one slim gauge per tool,
+filling as you use up the current session.
+
+- At rest it is only a few pixels tall, in the dead space under the camera housing. It takes no clicks, so nothing
+  it covers becomes harder to reach.
+- Rest the pointer on the notch and a panel drops down with each tool's session and weekly figures and when they
+  reset. Move away and it folds back up.
+- It opens on its own for a couple of seconds only when something is worth seeing: a session passing 80%, or one
+  that has just reset.
+- It gets out of the way with the menu bar, so full-screen apps, games and presentations are left alone.
+
 **The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. For each tool it shows:
 
 - Current session: percentage used, a progress bar and when it resets.
@@ -38,12 +49,12 @@ Tick or untick **Show Claude** and **Show Codex** in the card's ··· menu, or 
 | --- | --- |
 | Windows 11 | Taskbar pill, usage card, tray icon and Start at login |
 | Windows 10 | Tray icon and usage card |
-| macOS | Menu bar icon and usage card |
+| macOS | Notch widget, menu bar icon and usage card |
 | Linux | Panel status icon with the figures in its menu |
 
 On Linux the icon needs a panel that shows status icons. KDE Plasma and most desktops do; on GNOME, turn on the AppIndicator extension (Ubuntu has it on by default).
 
-macOS and Linux builds are new and not yet tested on real machines. Please open an issue if something doesn't look right.
+The notch widget needs a MacBook with a notch; other Macs get the menu bar icon and card. Linux builds are new and not yet tested on real machines. Please open an issue if something doesn't look right.
 
 ## How it gets your usage
 
@@ -89,7 +100,7 @@ Download the file for your computer from the [Releases](https://github.com/exend
 | Mac with Intel | `AiUsageWidget-macos-x64-<version>.tar.gz` |
 | Linux | `AiUsageWidget-linux-x64-<version>.tar.gz` |
 
-Each one holds an `AiUsageWidget` folder with a single program inside: `AiUsageWidget.exe` on Windows, `AiUsageWidget` on macOS and Linux. Nothing else needs installing: .NET is built in.
+The macOS download holds `AiUsageWidget.app`; the others hold an `AiUsageWidget` folder with a single program inside, `AiUsageWidget.exe` on Windows and `AiUsageWidget` on Linux. Nothing else needs installing: .NET is built in.
 
 The builds are not signed yet, so each system asks you to confirm the first time you run it.
 
@@ -104,17 +115,16 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
 
 ### macOS
 
-1. Double-click the `.tar.gz` to extract it, and move the `AiUsageWidget` folder to your home folder.
-2. In Terminal, clear the "downloaded from the internet" flag, which would make macOS refuse to open it, and start it:
+1. Double-click the `.tar.gz` to extract it, and drag `AiUsageWidget.app` to your Applications folder.
+2. In Terminal, clear the "downloaded from the internet" flag, which would make macOS refuse to open it:
 
    ```sh
-   cd ~/AiUsageWidget
-   xattr -d com.apple.quarantine AiUsageWidget
-   nohup ./AiUsageWidget >/dev/null 2>&1 &
+   xattr -dr com.apple.quarantine /Applications/AiUsageWidget.app
    ```
 
-   `nohup` keeps it running after you close Terminal. Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
-3. The ring appears in the menu bar. Click it for the card; use the card's ··· menu to quit.
+   Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
+3. Double-click the app. It has no Dock icon and no window: on a MacBook with a notch the gauge appears under the
+   notch, and the ring appears in the menu bar. Click the ring for the card, and use the card's ··· menu to quit.
 
 Starting at login is not built in yet on macOS. To remove it, quit and delete the folder.
 
@@ -147,4 +157,4 @@ With the .NET 10 SDK installed, run `dotnet run --project spikes/Hosts` from the
 
 ## Status
 
-Early preview. Windows has the full experience. macOS has the menu bar icon and card; Linux has the panel icon and menu. A signed macOS app and Start at login on macOS and Linux are planned.
+Early preview. Windows has the taskbar pill, card, tray icon and Start at login. macOS has the notch widget, menu bar icon and card. Linux has the panel icon and menu. A signed macOS app and Start at login on macOS and Linux are planned.

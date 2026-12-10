@@ -15,7 +15,7 @@ public static class RingView
     #region Constants
 
     public const int ICON_PX = 32;
-    private const double APPROACHING_PERCENT = 80;
+    public const double APPROACHING_PERCENT = 80;
     private const string WARNING_COLOR = "#E0A100";
     public const string CLAUDE_COLOR = "#D97757";
     public const string CODEX_COLOR = "#7B6CF6";
