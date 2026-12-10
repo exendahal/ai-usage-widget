@@ -66,9 +66,15 @@ public sealed class WinTaskbarHost
     /// </summary>
     public void Start()
     {
+        _Taskbar = FindWindow("Shell_TrayWnd", null);
+        if (!_ParentToTaskbar)
+        {
+            // Placed before it is first shown, or it flashes at the default window position.
+            Update();
+        }
+
         _Pill.Show();
         _Hwnd = _Pill.TryGetPlatformHandle()!.Handle;
-        _Taskbar = FindWindow("Shell_TrayWnd", null);
 
         if (_ParentToTaskbar)
         {
@@ -81,6 +87,17 @@ public sealed class WinTaskbarHost
         timer.Tick += (_, _) => Update();
         timer.Start();
         Update();
+
+        // When the pill's content changes size, Avalonia keeps the window inside the work area, which lifts it above
+        // the taskbar; put it back at once instead of on the next tick.
+        _Pill.PositionChanged += (_, _) => Update();
+        _Pill.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TopLevel.ClientSizeProperty)
+            {
+                Update();
+            }
+        };
 
         if (!_ParentToTaskbar)
         {
@@ -145,8 +162,12 @@ public sealed class WinTaskbarHost
             return;
         }
 
+        if (_Pill.Position != new PixelPoint(x, y))
+        {
+            _Pill.Position = new PixelPoint(x, y);
+        }
+
         _Pill.IsVisible = !IsFullScreenAppRunning();
-        _Pill.Position = new PixelPoint(x, y);
         RaiseAboveTaskbar();
     }
 
