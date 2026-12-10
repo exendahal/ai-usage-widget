@@ -1,6 +1,6 @@
 # AI Usage Widget
 
-See your Claude plan usage at a glance, on your taskbar or menu bar, without opening Claude. Runs on Windows, macOS and Linux.
+See your Claude and Codex usage at a glance, on your taskbar or menu bar, without opening either. Show one or both from the ··· menu. Runs on Windows, macOS and Linux.
 
 ![Usage card with session and weekly limits](docs/overview.png)
 

@@ -10,15 +10,13 @@ using Avalonia.Styling;
 namespace Hosts;
 
 /// <summary>
-/// The card that opens from the pill or status icon: session and weekly limits with reset times, or what to do
+/// The card that opens from the pill or status icon: session and weekly limits per tool with reset times, or what to do
 /// when usage can't be read. Closes on Esc, click-away or a second click on the pill.
 /// </summary>
 public sealed class UsageFlyout : Window
 {
     #region Constants
 
-    public const string SETTINGS_URL = "https://claude.ai/settings/usage";
-    public const string SIGN_IN_COMMAND = "claude";
     public const string NO_SESSION = "No active session";
     public static readonly IBrush UPDATE_BRUSH = new SolidColorBrush(Color.Parse("#2F7DE1"));
     private const double CARD_WIDTH = 300;
@@ -32,7 +30,10 @@ public sealed class UsageFlyout : Window
     private readonly Func<Task> _Refresh;
     private readonly Func<Task> _InstallUpdate;
     private readonly Action _Quit;
+    private readonly IReadOnlyList<UsageProvider> _All;
+    private readonly Func<UsageProvider, Task> _ToggleShown;
     private DateTime _HiddenAt;
+    private PixelRect _Anchor;
 
     #endregion
 
@@ -58,8 +59,12 @@ public sealed class UsageFlyout : Window
     /// <param name="refresh">Called by the card's Refresh and Check now buttons.</param>
     /// <param name="installUpdate">Called by the card's Update button.</param>
     /// <param name="quit">Called by Quit in the card's ··· menu.</param>
-    public UsageFlyout(Func<Task> refresh, Func<Task> installUpdate, Action quit)
+    /// <param name="all">Every tool, for the Show choices in the ··· menu.</param>
+    /// <param name="toggleShown">Called by a Show choice to show or hide that tool.</param>
+    public UsageFlyout(Func<Task> refresh, Func<Task> installUpdate, Action quit, IReadOnlyList<UsageProvider> all, Func<UsageProvider, Task> toggleShown)
     {
+        _All = all;
+        _ToggleShown = toggleShown;
         _Refresh = refresh;
         _InstallUpdate = installUpdate;
         _Quit = quit;
@@ -88,9 +93,8 @@ public sealed class UsageFlyout : Window
     /// Opens the card next to an anchor, or closes it if it is open.
     /// </summary>
     /// <param name="anchor">Screen rectangle of the pill or tray area, in physical pixels.</param>
-    /// <param name="usage">Figures to show.</param>
-    /// <param name="updatedAt">When the figures were last read successfully.</param>
-    public void Toggle(PixelRect anchor, UsageSnapshot usage, DateTime? updatedAt)
+    /// <param name="providers">Tools to show.</param>
+    public void Toggle(PixelRect anchor, IReadOnlyList<UsageProvider> providers)
     {
         // The click that closed the card by deactivating it lands here too; don't reopen.
         if (IsVisible || ((DateTime.Now - _HiddenAt) < TimeSpan.FromMilliseconds(300)))
@@ -99,20 +103,31 @@ public sealed class UsageFlyout : Window
             return;
         }
 
-        Update(usage, updatedAt);
-        Place(anchor);
+        _Anchor = anchor;
+        Update(providers);
         Show();
         Activate();
     }
 
     /// <summary>
-    /// Rebuilds the card's content, for example when the figures or the countdown change.
+    /// Rebuilds the card's content and places it again, for example when the figures or the countdown change.
     /// </summary>
-    /// <param name="usage">Figures to show.</param>
-    /// <param name="updatedAt">When the figures were last read successfully.</param>
-    public void Update(UsageSnapshot usage, DateTime? updatedAt)
+    /// <param name="providers">Tools to show.</param>
+    public void Update(IReadOnlyList<UsageProvider> providers)
     {
-        Content = Build(usage, updatedAt);
+        Content = Build(providers);
+
+        // The card grows or shrinks when a tool is shown or hidden; keep it beside the pill.
+        Place(_Anchor);
+    }
+
+    /// <summary>
+    /// When the oldest of the shown figures was read, so "Updated …" never overstates freshness.
+    /// </summary>
+    /// <param name="providers">Tools shown.</param>
+    public static DateTime? LastUpdated(IEnumerable<UsageProvider> providers)
+    {
+        return providers.Where(p => p.Usage.Problem is null).Min(p => p.UpdatedAt);
     }
 
     /// <summary>
@@ -133,9 +148,10 @@ public sealed class UsageFlyout : Window
     /// <summary>
     /// Returns the heading and explanation for a problem the user must fix, or null for a wait such as loading.
     /// </summary>
-    /// <param name="usage">Current figures.</param>
-    public static (string Title, string Detail)? Warning(UsageSnapshot usage)
+    /// <param name="provider">Tool whose figures to check.</param>
+    public static (string Title, string Detail)? Warning(UsageProvider provider)
     {
+        UsageSnapshot usage = provider.Usage;
         if ((usage.Problem is null) || ReferenceEquals(usage, UsageSnapshot.Loading))
         {
             return null;
@@ -143,9 +159,9 @@ public sealed class UsageFlyout : Window
 
         return usage.Problem switch
         {
-            ClaudeCodeUsageSource.NOT_SIGNED_IN => ("Not signed in", "Claude Code needs you to sign in before usage can be shown."),
-            "Install Claude Code" => ("Claude Code not found", "Install Claude Code, sign in, then check again."),
-            _ => (usage.Problem, "Claude Code didn't return usage figures. It will try again shortly."),
+            UsageSnapshot.NOT_SIGNED_IN => ("Not signed in", $"{provider.Tool} needs you to sign in before usage can be shown."),
+            UsageSnapshot.NOT_INSTALLED => ($"{provider.Tool} not found", $"Install {provider.Tool}, sign in, then check again."),
+            _ => (usage.Problem, $"{provider.Tool} didn't return usage figures. It will try again shortly."),
         };
     }
 
@@ -191,18 +207,18 @@ public sealed class UsageFlyout : Window
     }
 
     /// <summary>
-    /// Builds the card for the current figures.
+    /// Builds the card for the current figures. With more than one tool, each gets its own heading.
     /// </summary>
-    /// <param name="usage">Figures to show.</param>
-    /// <param name="updatedAt">When the figures were last read successfully.</param>
-    private Control Build(UsageSnapshot usage, DateTime? updatedAt)
+    /// <param name="providers">Tools to show.</param>
+    private Control Build(IReadOnlyList<UsageProvider> providers)
     {
         bool dark = ActualThemeVariant == ThemeVariant.Dark;
         IBrush foreground = dark ? Brushes.White : Brushes.Black;
-        (string Title, string Detail)? warning = Warning(usage);
+        bool several = providers.Count > 1;
+        bool allWarn = providers.All(p => Warning(p) is not null);
 
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
-        if (warning is null)
+        if (!allWarn)
         {
             Button refresh = IconButton("Refresh", Shape(REFRESH_ICON, foreground));
             refresh.Click += async (_, _) => await _Refresh();
@@ -212,53 +228,84 @@ public sealed class UsageFlyout : Window
         var quit = new MenuItem { Header = "Quit" };
         quit.Click += (_, _) => _Quit();
         Button more = IconButton("More options", new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = foreground });
-        more.Flyout = new MenuFlyout { Items = { quit } };
+        var options = new MenuFlyout();
+        foreach (UsageProvider provider in _All)
+        {
+            var show = new MenuItem { Header = $"Show {provider.Name}", ToggleType = MenuItemToggleType.CheckBox, IsChecked = !provider.Hidden, IsEnabled = provider.Hidden || (_All.Count(p => !p.Hidden) > 1) };
+            show.Click += async (_, _) => await _ToggleShown(provider);
+            options.Items.Add(show);
+        }
+
+        options.Items.Add(new Separator());
+        options.Items.Add(quit);
+        more.Flyout = options;
         header.Children.Add(more);
 
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), MinHeight = 28 };
-        top.Children.Add(new TextBlock { Text = "Claude usage", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+        top.Children.Add(new TextBlock { Text = several ? "AI usage" : $"{providers[0].Name} usage", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(header, 1);
         top.Children.Add(header);
 
         var body = new StackPanel { Spacing = 16, Children = { top } };
 
-        if (warning is (string title, string detail))
+        foreach (UsageProvider provider in providers)
         {
-            body.Children.Add(WarningPanel(title, detail, dark, foreground));
-            if (usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN)
+            UsageSnapshot usage = provider.Usage;
+            if (several)
             {
-                body.Children.Add(SignInSteps(dark, foreground));
+                var settings = new Button { Content = "Usage settings", Padding = new Thickness(8, 2), FontSize = 12 };
+                settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(provider.SettingsUrl));
+                var heading = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+                heading.Children.Add(new TextBlock { Text = provider.Name, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+                Grid.SetColumn(settings, 1);
+                heading.Children.Add(settings);
+                body.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.Parse("#40808080")), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Child = heading });
             }
 
+            if (Warning(provider) is (string title, string detail))
+            {
+                body.Children.Add(WarningPanel(title, detail, dark, foreground));
+                if (usage.Problem == UsageSnapshot.NOT_SIGNED_IN)
+                {
+                    body.Children.Add(SignInSteps(provider, dark, foreground));
+                }
+            }
+            else if (usage.Problem is not null)
+            {
+                body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, Foreground = foreground });
+            }
+            else
+            {
+                string sessionReset = usage.SessionResetsAt == DateTime.MinValue
+                    ? NO_SESSION
+                    : $"Resets in {App.FormatLeft(usage.SessionResetsAt)} · {usage.SessionResetsAt:t}";
+                body.Children.Add(Section("Current session", usage.SessionPercent, sessionReset, provider.Color, foreground));
+
+                if (usage.WeeklyPercent is double weekly)
+                {
+                    string weeklyReset = usage.WeeklyResetsAt is DateTime wr
+                        ? $"Resets {wr:ddd} {wr:t} · in {App.FormatLeft(wr)}"
+                        : "";
+                    body.Children.Add(Section(provider.WeeklyTitle, weekly, weeklyReset, provider.Color, foreground));
+                }
+            }
+        }
+
+        if (allWarn)
+        {
             var check = new Button { Content = "Check now", Padding = new Thickness(14, 4), Classes = { "accent" } };
             check.Click += async (_, _) => await _Refresh();
             body.Children.Add(Footer($"Checks again every {(int)App.REFRESH_INTERVAL.TotalMinutes} min", check, foreground));
         }
-        else if (usage.Problem is not null)
+        else if (several)
         {
-            body.Children.Add(new TextBlock { Text = usage.Problem, FontSize = 13, Foreground = foreground });
+            body.Children.Add(new TextBlock { Text = FormatUpdated(LastUpdated(providers)), FontSize = 12, Opacity = 0.7, Foreground = foreground });
         }
         else
         {
-            string sessionReset = usage.SessionResetsAt == DateTime.MinValue
-                ? NO_SESSION
-                : $"Resets in {App.FormatLeft(usage.SessionResetsAt)} · {usage.SessionResetsAt:t}";
-            body.Children.Add(Section("Current session", usage.SessionPercent, sessionReset, foreground));
-
-            if (usage.WeeklyPercent is double weekly)
-            {
-                string weeklyReset = usage.WeeklyResetsAt is DateTime wr
-                    ? $"Resets {wr:ddd} {wr:t} · in {App.FormatLeft(wr)}"
-                    : "";
-                body.Children.Add(Section("Weekly · all models", weekly, weeklyReset, foreground));
-            }
-        }
-
-        if (warning is null)
-        {
             var settings = new Button { Content = "Open usage settings", Padding = new Thickness(10, 4) };
-            settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(SETTINGS_URL));
-            body.Children.Add(Footer(FormatUpdated(updatedAt), settings, foreground));
+            settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(providers[0].SettingsUrl));
+            body.Children.Add(Footer(FormatUpdated(LastUpdated(providers)), settings, foreground));
         }
 
         if (AvailableUpdate is AvailableUpdate update)
@@ -334,24 +381,25 @@ public sealed class UsageFlyout : Window
     }
 
     /// <summary>
-    /// Builds the "run claude, then /login" line with a Copy button.
+    /// Builds the tool's sign-in line, such as "claude  then  /login", with a Copy button.
     /// </summary>
+    /// <param name="provider">Tool to sign in to.</param>
     /// <param name="dark">Whether the dark theme is active.</param>
     /// <param name="foreground">Text color.</param>
-    private Control SignInSteps(bool dark, IBrush foreground)
+    private Control SignInSteps(UsageProvider provider, bool dark, IBrush foreground)
     {
         var copy = new Button { Content = "Copy", Padding = new Thickness(10, 2), FontSize = 12 };
         copy.Click += async (_, _) =>
         {
             if (Clipboard is not null)
             {
-                await Clipboard.SetTextAsync(SIGN_IN_COMMAND);
+                await Clipboard.SetTextAsync(provider.SignInCommand);
                 copy.Content = "Copied";
             }
         };
 
         var command = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        command.Children.Add(new TextBlock { Text = $"{SIGN_IN_COMMAND}  then  /login", FontFamily = new FontFamily("Menlo, Consolas, DejaVu Sans Mono, monospace"), FontSize = 13, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
+        command.Children.Add(new TextBlock { Text = provider.SignInSteps, FontFamily = new FontFamily("Menlo, Consolas, DejaVu Sans Mono, monospace"), FontSize = 13, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(copy, 1);
         command.Children.Add(copy);
 
@@ -436,8 +484,9 @@ public sealed class UsageFlyout : Window
     /// <param name="title">Limit name.</param>
     /// <param name="percent">Usage from 0 to 100.</param>
     /// <param name="reset">Reset line, empty when unknown.</param>
+    /// <param name="color">The tool's bar color.</param>
     /// <param name="foreground">Text color.</param>
-    private static Control Section(string title, double percent, string reset, IBrush foreground)
+    private static Control Section(string title, double percent, string reset, string color, IBrush foreground)
     {
         return new StackPanel
         {
@@ -454,7 +503,7 @@ public sealed class UsageFlyout : Window
                     },
                     Foreground = foreground,
                 },
-                new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 6, MinHeight = 6, CornerRadius = new CornerRadius(3), Foreground = RingView.AccentFor(percent) },
+                new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 6, MinHeight = 6, CornerRadius = new CornerRadius(3), Foreground = RingView.AccentFor(percent, color) },
                 new TextBlock { Text = reset, FontSize = 12, Opacity = 0.8, Foreground = foreground },
             },
         };

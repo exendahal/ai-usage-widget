@@ -17,18 +17,21 @@ public static class RingView
     public const int ICON_PX = 32;
     private const double APPROACHING_PERCENT = 80;
     private const string WARNING_COLOR = "#E0A100";
+    public const string CLAUDE_COLOR = "#D97757";
+    public const string CODEX_COLOR = "#7B6CF6";
 
     #endregion
 
     #region Methods
 
     /// <summary>
-    /// Returns the state color: clay below 80%, amber from 80% (Approaching state).
+    /// Returns the state color: the tool's own color below 80%, amber from 80% (Approaching state).
     /// </summary>
     /// <param name="percent">Usage from 0 to 100.</param>
-    public static IBrush AccentFor(double percent)
+    /// <param name="color">The tool's color, such as Claude's clay.</param>
+    public static IBrush AccentFor(double percent, string color = CLAUDE_COLOR)
     {
-        return new SolidColorBrush(Color.Parse(percent >= APPROACHING_PERCENT ? WARNING_COLOR : "#D97757"));
+        return new SolidColorBrush(Color.Parse(percent >= APPROACHING_PERCENT ? WARNING_COLOR : color));
     }
 
     /// <summary>
@@ -41,27 +44,35 @@ public static class RingView
     /// <param name="accent">Arc color; null picks it from the percentage. The macOS menu bar passes black for a template icon.</param>
     public static Control Create(double size, double percent, bool showNumber, IBrush foreground, IBrush? accent = null)
     {
-        double thickness = Math.Max(2, size / 8);
+        // The numbered ring is the tray icon: Windows shrinks it to 16–24 px, so it needs a heavier ring to match
+        // the solid icons beside it.
+        double thickness = showNumber ? size / 6 : Math.Max(2, size / 8);
         accent ??= AccentFor(percent);
         var grid = new Grid { Width = size, Height = size };
 
-        grid.Children.Add(new Ellipse { Stroke = new SolidColorBrush(Color.Parse("#66808080")), StrokeThickness = thickness, Margin = new Thickness(thickness / 2) });
+        // Shapes already keep their stroke inside their bounds; the pill's extra inset is its look, the tray icon fills its slot.
+        double inset = showNumber ? 0 : thickness / 2;
+
+        // ClearType leaves colored fringes when text is drawn onto a transparent bitmap.
+        RenderOptions.SetTextRenderingMode(grid, TextRenderingMode.Antialias);
+        grid.Children.Add(new Ellipse { Stroke = new SolidColorBrush(Color.Parse(showNumber ? "#A0808080" : "#66808080")), StrokeThickness = thickness, Margin = new Thickness(inset) });
         grid.Children.Add(new Arc
         {
             Stroke = accent,
             StrokeThickness = thickness,
             StrokeLineCap = PenLineCap.Round,
-            Margin = new Thickness(thickness / 2),
+            Margin = new Thickness(inset),
             StartAngle = -90,
             SweepAngle = 360 * Math.Clamp(percent, 0, 100) / 100,
         });
 
         if (showNumber)
         {
+            string number = $"{percent:0}";
             grid.Children.Add(new TextBlock
             {
-                Text = $"{percent:0}",
-                FontSize = size * 0.42,
+                Text = number,
+                FontSize = size * (number.Length > 2 ? 0.34 : 0.48),
                 FontWeight = FontWeight.Bold,
                 Foreground = foreground,
                 HorizontalAlignment = HorizontalAlignment.Center,

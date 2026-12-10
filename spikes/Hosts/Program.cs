@@ -23,15 +23,21 @@ public static class Program
         if (args.Contains("--selftest"))
         {
             ClaudeCodeUsageSource.SelfTest();
+            CodexUsageSource.SelfTest();
             UpdateCheck.SelfTest();
             return;
         }
 
-        CloseOtherCopies();
-        UpdateCheck.RemoveReplacedCopy();
-        if (OperatingSystem.IsWindows())
+        // Started as `dotnet AiUsageWidget.dll`, this process is "dotnet": closing others by that name or pointing
+        // start at login at dotnet.exe would hit unrelated programs.
+        if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "dotnet")
         {
-            StartAtLogin.FollowThisCopy();
+            CloseOtherCopies();
+            UpdateCheck.RemoveReplacedCopy();
+            if (OperatingSystem.IsWindows())
+            {
+                StartAtLogin.FollowThisCopy();
+            }
         }
 
         AppBuilder.Configure<App>()
@@ -69,6 +75,79 @@ public static class Program
     }
 }
 
+/// <summary>
+/// One tool whose usage is shown, with its latest figures and its rows in the tray menu.
+/// </summary>
+public sealed class UsageProvider
+{
+    /// <summary>
+    /// Short name for headings, such as "Claude".
+    /// </summary>
+    public required string Name { get; init; }
+
+    /// <summary>
+    /// The tool that is run to read usage, such as "Claude Code".
+    /// </summary>
+    public required string Tool { get; init; }
+
+    /// <summary>
+    /// Command the Copy buttons put on the clipboard.
+    /// </summary>
+    public required string SignInCommand { get; init; }
+
+    /// <summary>
+    /// Sign-in steps as shown in the card, such as "claude  then  /login".
+    /// </summary>
+    public required string SignInSteps { get; init; }
+
+    /// <summary>
+    /// Sign-in steps as a phrase for the tray menu, such as "run claude, then type /login".
+    /// </summary>
+    public required string SignInHint { get; init; }
+
+    /// <summary>
+    /// Heading of the weekly limit in the card.
+    /// </summary>
+    public required string WeeklyTitle { get; init; }
+
+    /// <summary>
+    /// The provider's usage page on the web.
+    /// </summary>
+    public required string SettingsUrl { get; init; }
+
+    /// <summary>
+    /// Ring and bar color below the 80% warning.
+    /// </summary>
+    public required string Color { get; init; }
+
+    /// <summary>
+    /// Reads fresh figures; never throws.
+    /// </summary>
+    public required Func<CancellationToken, Task<UsageSnapshot>> Read { get; init; }
+
+    /// <summary>
+    /// Latest figures, or the problem that stopped them being read.
+    /// </summary>
+    public UsageSnapshot Usage { get; set; } = UsageSnapshot.Loading;
+
+    /// <summary>
+    /// When the figures were last read successfully.
+    /// </summary>
+    public DateTime? UpdatedAt { get; set; }
+
+    /// <summary>
+    /// True when the user chose not to show this tool; it is then not read either.
+    /// </summary>
+    public bool Hidden { get; set; }
+
+    public NativeMenuItem HeaderItem { get; } = new() { IsEnabled = false };
+    public NativeMenuItem SessionItem { get; } = new() { IsEnabled = false };
+    public NativeMenuItem WeeklyItem { get; } = new() { IsEnabled = false };
+    public NativeMenuItem CopyItem { get; } = new() { IsVisible = false };
+    public NativeMenuItem SettingsItem { get; } = new();
+    public NativeMenuItem ShowItem { get; } = new() { ToggleType = NativeMenuItemToggleType.CheckBox };
+}
+
 public sealed class App : Application
 {
     #region Constants
@@ -76,20 +155,44 @@ public sealed class App : Application
     public static readonly TimeSpan REFRESH_INTERVAL = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan UPDATE_CHECK_INTERVAL = TimeSpan.FromHours(12);
+    private static readonly string HIDDEN_FILE = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiUsageWidget", "hidden-tools.txt");
 
     #endregion
 
     #region Variables
 
     private readonly TrayIcon _Tray = new();
-    private readonly NativeMenuItem _SessionItem = new() { IsEnabled = false };
-    private readonly NativeMenuItem _WeeklyItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _UpdatedItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _RefreshItem = new();
-    private readonly NativeMenuItem _CopyItem = new($"Copy \"{UsageFlyout.SIGN_IN_COMMAND}\" command") { IsVisible = false };
     private readonly NativeMenuItem _UpdateItem = new() { IsVisible = false };
-    private UsageSnapshot _Usage = UsageSnapshot.Loading;
-    private DateTime? _UpdatedAt;
+
+    private readonly UsageProvider[] _Providers =
+    {
+        new()
+        {
+            Name = "Claude",
+            Tool = "Claude Code",
+            SignInCommand = "claude",
+            SignInSteps = "claude  then  /login",
+            SignInHint = "run claude, then type /login",
+            WeeklyTitle = "Weekly · all models",
+            SettingsUrl = "https://claude.ai/settings/usage",
+            Color = RingView.CLAUDE_COLOR,
+            Read = ClaudeCodeUsageSource.ReadAsync,
+        },
+        new()
+        {
+            Name = "Codex",
+            Tool = "Codex",
+            SignInCommand = "codex login",
+            SignInSteps = "codex login",
+            SignInHint = "run codex login",
+            WeeklyTitle = "Weekly",
+            SettingsUrl = "https://chatgpt.com/codex/settings/usage",
+            Color = RingView.CODEX_COLOR,
+            Read = CodexUsageSource.ReadAsync,
+        },
+    };
 
     // Windows are created in OnFrameworkInitializationCompleted: one built in a field initializer exists before
     // Avalonia's input services and draws but never receives clicks.
@@ -116,6 +219,7 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        LoadHidden();
 
         if (OperatingSystem.IsMacOS())
         {
@@ -141,12 +245,12 @@ public sealed class App : Application
             SizeToContent = SizeToContent.WidthAndHeight,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
-        _Flyout = new UsageFlyout(RefreshAsync, InstallUpdateAsync, () => lifetime.Shutdown());
+        _Flyout = new UsageFlyout(RefreshAsync, InstallUpdateAsync, () => lifetime.Shutdown(), _Providers, ToggleShownAsync);
         _Pill.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(_Pill).Properties.IsLeftButtonPressed)
             {
-                _Flyout.Toggle(PillRect(), _Usage, _UpdatedAt);
+                _Flyout.Toggle(PillRect(), Shown());
             }
         };
 
@@ -155,7 +259,7 @@ public sealed class App : Application
         pillRefresh.Click += async (_, _) => await RefreshAsync();
         pillQuit.Click += (_, _) => lifetime.Shutdown();
         _Pill.ContextMenu = new ContextMenu { Items = { pillRefresh, pillQuit } };
-        _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), _Usage, _UpdatedAt);
+        _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), Shown());
 
         Render();
 
@@ -181,29 +285,45 @@ public sealed class App : Application
     /// <param name="lifetime">App lifetime, for Quit.</param>
     private NativeMenu BuildMenu(IClassicDesktopStyleApplicationLifetime lifetime)
     {
-        var settingsItem = new NativeMenuItem("Open usage settings");
         var quitItem = new NativeMenuItem("Quit");
         _RefreshItem.Click += async (_, _) => await RefreshAsync();
-        _CopyItem.Click += async (_, _) => await (_Flyout.Clipboard?.SetTextAsync(UsageFlyout.SIGN_IN_COMMAND) ?? Task.CompletedTask);
-        settingsItem.Click += async (_, _) => await _Flyout.Launcher.LaunchUriAsync(new Uri(UsageFlyout.SETTINGS_URL));
         quitItem.Click += (_, _) => lifetime.Shutdown();
         _UpdateItem.Click += async (_, _) => await InstallUpdateAsync();
 
-        var menu = new NativeMenu
+        var menu = new NativeMenu();
+        foreach (UsageProvider provider in _Providers)
         {
-            Items =
-            {
-                new NativeMenuItem("Claude usage") { IsEnabled = false },
-                _SessionItem,
-                _WeeklyItem,
-                _UpdatedItem,
-                new NativeMenuItemSeparator(),
-                _RefreshItem,
-                _CopyItem,
-                settingsItem,
-                _UpdateItem,
-            },
-        };
+            provider.HeaderItem.Header = $"{provider.Name} usage";
+            provider.CopyItem.Header = $"Copy \"{provider.SignInCommand}\" command";
+            provider.CopyItem.Click += async (_, _) => await (_Flyout.Clipboard?.SetTextAsync(provider.SignInCommand) ?? Task.CompletedTask);
+            provider.SettingsItem.Click += async (_, _) => await _Flyout.Launcher.LaunchUriAsync(new Uri(provider.SettingsUrl));
+            provider.ShowItem.Header = $"Show {provider.Name}";
+            provider.ShowItem.Click += async (_, _) => await ToggleShownAsync(provider);
+            menu.Items.Add(provider.HeaderItem);
+            menu.Items.Add(provider.SessionItem);
+            menu.Items.Add(provider.WeeklyItem);
+        }
+
+        menu.Items.Add(_UpdatedItem);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(_RefreshItem);
+        foreach (UsageProvider provider in _Providers)
+        {
+            menu.Items.Add(provider.CopyItem);
+        }
+
+        foreach (UsageProvider provider in _Providers)
+        {
+            menu.Items.Add(provider.SettingsItem);
+        }
+
+        menu.Items.Add(_UpdateItem);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        foreach (UsageProvider provider in _Providers)
+        {
+            menu.Items.Add(provider.ShowItem);
+        }
+
 
         if (OperatingSystem.IsWindows())
         {
@@ -226,7 +346,7 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// Reads fresh figures from Claude Code and redraws. Skips if a read is already running.
+    /// Reads fresh figures from every tool at once and redraws. Skips if a read is already running.
     /// </summary>
     private async Task RefreshAsync()
     {
@@ -238,17 +358,92 @@ public sealed class App : Application
         _Refreshing = true;
         try
         {
-            _Usage = await ClaudeCodeUsageSource.ReadAsync(CancellationToken.None);
-            if (_Usage.Problem is null)
+            await Task.WhenAll(_Providers.Where(p => !p.Hidden).Select(async provider =>
             {
-                _UpdatedAt = DateTime.Now;
-            }
+                provider.Usage = await provider.Read(CancellationToken.None);
+                if (provider.Usage.Problem is null)
+                {
+                    provider.UpdatedAt = DateTime.Now;
+                }
+            }));
 
             Render();
         }
         finally
         {
             _Refreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// The tools to show: those the user chose that are installed, or the first chosen when none is, so its install
+    /// hint appears.
+    /// </summary>
+    private UsageProvider[] Shown()
+    {
+        UsageProvider[] chosen = _Providers.Where(p => !p.Hidden).ToArray();
+        UsageProvider[] installed = chosen.Where(p => p.Usage.Problem != UsageSnapshot.NOT_INSTALLED).ToArray();
+        return installed.Length > 0 ? installed : chosen[..1];
+    }
+
+    /// <summary>
+    /// Shows or hides a tool, remembers the choice and reads the tool if it is now shown. The last shown tool
+    /// can't be hidden.
+    /// </summary>
+    /// <param name="provider">Tool to show or hide.</param>
+    private async Task ToggleShownAsync(UsageProvider provider)
+    {
+        if (!provider.Hidden && (_Providers.Count(p => !p.Hidden) == 1))
+        {
+            Render();
+            return;
+        }
+
+        provider.Hidden = !provider.Hidden;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(HIDDEN_FILE)!);
+            File.WriteAllLines(HIDDEN_FILE, _Providers.Where(p => p.Hidden).Select(p => p.Name));
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException))
+        {
+            // The choice still holds until the app closes.
+        }
+
+        Render();
+        if (!provider.Hidden)
+        {
+            provider.Usage = await provider.Read(CancellationToken.None);
+            if (provider.Usage.Problem is null)
+            {
+                provider.UpdatedAt = DateTime.Now;
+            }
+
+            Render();
+        }
+    }
+
+    /// <summary>
+    /// Restores which tools the user chose to hide. Never hides them all.
+    /// </summary>
+    private void LoadHidden()
+    {
+        try
+        {
+            string[] hidden = File.ReadAllLines(HIDDEN_FILE);
+            foreach (UsageProvider provider in _Providers)
+            {
+                provider.Hidden = hidden.Contains(provider.Name);
+            }
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException))
+        {
+            // No saved choice yet: show all.
+        }
+
+        if (_Providers.All(p => p.Hidden))
+        {
+            _Providers[0].Hidden = false;
         }
     }
 
@@ -321,42 +516,106 @@ public sealed class App : Application
     }
 
     /// <summary>
-    /// Redraws the pill and the tray icon from the current figures.
+    /// Redraws the pill, the tray icon and the tray menu from the current figures.
     /// </summary>
     private void Render()
     {
         IBrush foreground = ActualThemeVariant == ThemeVariant.Dark ? Brushes.White : Brushes.Black;
-        string? problem = _Usage.Problem;
+        UsageProvider[] shown = Shown();
+        bool several = shown.Length > 1;
+        bool allWarn = shown.All(p => UsageFlyout.Warning(p) is not null);
+        AvailableUpdate? update = _Flyout?.AvailableUpdate;
 
-        // A session reset that has passed means the figure is stale until the next read; never show it as current.
-        if ((problem is null) && (_Usage.SessionResetsAt != DateTime.MinValue) && (_Usage.SessionResetsAt < DateTime.Now))
+        var groups = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        var pillTips = new List<string>();
+        var trayTips = new List<string>();
+        double? highest = null;
+        string highestColor = RingView.CLAUDE_COLOR;
+
+        foreach (UsageProvider provider in _Providers)
         {
-            problem = "Updating…";
-            _ = RefreshAsync();
+            bool isShown = shown.Contains(provider);
+            provider.HeaderItem.IsVisible = isShown;
+            provider.SessionItem.IsVisible = isShown;
+            provider.WeeklyItem.IsVisible = isShown;
+            provider.SettingsItem.IsVisible = isShown;
+            provider.CopyItem.IsVisible = false;
+            provider.ShowItem.IsChecked = !provider.Hidden;
+            provider.ShowItem.IsEnabled = provider.Hidden || (_Providers.Count(p => !p.Hidden) > 1);
+            if (!isShown)
+            {
+                continue;
+            }
+
+            UsageSnapshot usage = provider.Usage;
+            string? problem = usage.Problem;
+
+            // A session reset that has passed means the figure is stale until the next read; never show it as current.
+            if ((problem is null) && (usage.SessionResetsAt != DateTime.MinValue) && (usage.SessionResetsAt < DateTime.Now))
+            {
+                problem = "Updating…";
+                _ = RefreshAsync();
+            }
+
+            (string Title, string Detail)? warning = UsageFlyout.Warning(provider);
+            bool signedOut = usage.Problem == UsageSnapshot.NOT_SIGNED_IN;
+            double percent = problem is null ? usage.SessionPercent : 0;
+            string percentText = problem is null ? $"{usage.SessionPercent:0}%" : "—";
+            string resets = problem ?? (usage.SessionResetsAt == DateTime.MinValue ? UsageFlyout.NO_SESSION : $"Resets {FormatLeft(usage.SessionResetsAt)}");
+            string weekly = (problem is null) && (usage.WeeklyPercent is double w)
+                ? $"Week {w:0}%" + (usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
+                : "Week —";
+            if ((problem is null) && (percent >= (highest ?? -1)))
+            {
+                highest = percent;
+                highestColor = provider.Color;
+            }
+
+            trayTips.Add(warning is not null ? $"{provider.Name} usage: {problem}" : $"{provider.Name} usage {percentText}, {resets.ToLowerInvariant()}");
+            pillTips.Add((several ? $"{provider.Name} · " : "") + $"Session {percentText} · {resets}\n{weekly}");
+            provider.SessionItem.Header = signedOut ? $"⚠ Not signed in to {provider.Tool}" : warning is not null ? $"⚠ {problem}" : $"Session {percentText} · {resets}";
+            provider.WeeklyItem.Header = signedOut ? $"In a terminal, {provider.SignInHint}" : warning is not null ? warning.Value.Detail : weekly;
+            provider.CopyItem.IsVisible = signedOut;
+            provider.SettingsItem.Header = several ? $"Open {provider.Name} usage settings" : "Open usage settings";
+
+            groups.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    warning is not null ? RingView.CreateWarning(24) : RingView.Create(24, percent, false, foreground, RingView.AccentFor(percent, provider.Color)),
+                    new StackPanel
+                    {
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                Spacing = 4,
+                                Children =
+                                {
+                                    new TextBlock { Text = several ? $"{provider.Name} {percentText}" : percentText, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = foreground },
+                                    new Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6, Fill = UsageFlyout.UPDATE_BRUSH, VerticalAlignment = VerticalAlignment.Center, IsVisible = (update is not null) && (groups.Children.Count == 0) },
+                                },
+                            },
+                            new TextBlock { Text = resets, FontSize = 11, Foreground = foreground, Opacity = 0.8 },
+                        },
+                    },
+                },
+            });
         }
 
-        (string Title, string Detail)? warning = UsageFlyout.Warning(_Usage);
-        bool signedOut = _Usage.Problem == ClaudeCodeUsageSource.NOT_SIGNED_IN;
-        double percent = problem is null ? _Usage.SessionPercent : 0;
-        string percentText = problem is null ? $"{_Usage.SessionPercent:0}%" : "—";
-        string resets = problem ?? (_Usage.SessionResetsAt == DateTime.MinValue ? UsageFlyout.NO_SESSION : $"Resets {FormatLeft(_Usage.SessionResetsAt)}");
-        string weekly = (problem is null) && (_Usage.WeeklyPercent is double w)
-            ? $"Week {w:0}%" + (_Usage.WeeklyResetsAt is DateTime wr ? $" · resets {FormatLeft(wr)}" : "")
-            : "Week —";
-
         IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
-        _Tray.Icon = RingView.RenderIcon(warning is not null
+        _Tray.Icon = RingView.RenderIcon(allWarn
             ? RingView.CreateWarning(RingView.ICON_PX, mono)
-            : RingView.Create(RingView.ICON_PX, percent, problem is null, mono ?? foreground, mono));
-        _Tray.ToolTipText = warning is not null ? $"Claude usage: {problem}" : $"Claude usage {percentText}, {resets.ToLowerInvariant()}";
-        _SessionItem.Header = signedOut ? "⚠ Not signed in to Claude Code" : warning is not null ? $"⚠ {problem}" : $"Session {percentText} · {resets}";
-        _WeeklyItem.Header = signedOut ? $"In a terminal, run {UsageFlyout.SIGN_IN_COMMAND}, then type /login" : warning is not null ? warning.Value.Detail : weekly;
-        _UpdatedItem.Header = UsageFlyout.FormatUpdated(_UpdatedAt);
-        _UpdatedItem.IsVisible = warning is null;
-        _RefreshItem.Header = warning is not null ? "Check now" : "Refresh now";
-        _CopyItem.IsVisible = signedOut;
+            : RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor)));
+        _Tray.ToolTipText = string.Join("\n", trayTips);
+        _UpdatedItem.Header = UsageFlyout.FormatUpdated(UsageFlyout.LastUpdated(shown));
+        _UpdatedItem.IsVisible = !allWarn;
+        _RefreshItem.Header = allWarn ? "Check now" : "Refresh now";
 
-        AvailableUpdate? update = _Flyout?.AvailableUpdate;
         _UpdateItem.IsVisible = update is not null;
         bool installing = _Flyout?.Installing == true;
         _UpdateItem.IsEnabled = !installing;
@@ -369,40 +628,14 @@ public sealed class App : Application
             Padding = new Thickness(6, 2),
             CornerRadius = new CornerRadius(6),
             Background = new SolidColorBrush(Color.Parse("#01000000")),
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children =
-                {
-                    warning is not null ? RingView.CreateWarning(24) : RingView.Create(24, percent, false, foreground),
-                    new StackPanel
-                    {
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Children =
-                        {
-                            new StackPanel
-                            {
-                                Orientation = Orientation.Horizontal,
-                                Spacing = 4,
-                                Children =
-                                {
-                                    new TextBlock { Text = percentText, FontWeight = FontWeight.SemiBold, FontSize = 12, Foreground = foreground },
-                                    new Avalonia.Controls.Shapes.Ellipse { Width = 6, Height = 6, Fill = UsageFlyout.UPDATE_BRUSH, VerticalAlignment = VerticalAlignment.Center, IsVisible = update is not null },
-                                },
-                            },
-                            new TextBlock { Text = resets, FontSize = 11, Foreground = foreground, Opacity = 0.8 },
-                        },
-                    },
-                },
-            },
+            Child = groups,
         };
         string updateLine = update is null ? "" : $"\nVersion {update.Version} is available";
-        ToolTip.SetTip(_Pill, $"Session {percentText} · {resets}\n{weekly}{updateLine}");
+        ToolTip.SetTip(_Pill, string.Join("\n", pillTips) + updateLine);
 
         if (_Flyout?.IsVisible == true)
         {
-            _Flyout.Update(_Usage, _UpdatedAt);
+            _Flyout.Update(shown);
         }
     }
 
