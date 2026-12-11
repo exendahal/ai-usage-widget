@@ -84,6 +84,25 @@ public static class RingView
     }
 
     /// <summary>
+    /// Creates the app's own icon, a ring split between Claude's and Codex's colors, for when the figures are shown
+    /// elsewhere.
+    /// </summary>
+    public static Control CreateAppIcon()
+    {
+        double thickness = ICON_PX / 6.0;
+        Arc Half(double start, string color) => new()
+        {
+            Stroke = new SolidColorBrush(Color.Parse(color)),
+            StrokeThickness = thickness,
+            StrokeLineCap = PenLineCap.Round,
+            StartAngle = start,
+            SweepAngle = 140,
+        };
+
+        return new Grid { Width = ICON_PX, Height = ICON_PX, Children = { Half(-70, CLAUDE_COLOR), Half(110, CODEX_COLOR) } };
+    }
+
+    /// <summary>
     /// Creates the warning badge shown when the user must act, such as signing in: an amber triangle with "!".
     /// </summary>
     /// <param name="size">Width and height in device-independent pixels.</param>

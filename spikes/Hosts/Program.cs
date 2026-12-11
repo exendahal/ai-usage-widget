@@ -200,6 +200,7 @@ public sealed class App : Application
     private Window _Pill = null!;
     private UsageFlyout _Flyout = null!;
     private bool _Refreshing;
+    private bool _PillInTaskbar;
 
     #endregion
 
@@ -262,10 +263,10 @@ public sealed class App : Application
         _Pill.ContextMenu = new ContextMenu { Items = { pillRefresh, pillQuit } };
         _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), Shown());
 
-        Render();
-
         bool trayOnly = lifetime.Args?.Contains("--tray-only") ?? false;
-        if (!trayOnly && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        _PillInTaskbar = !trayOnly && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+        Render();
+        if (_PillInTaskbar && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             new WinTaskbarHost(_Pill, lifetime.Args?.Contains("--parent") ?? false).Start();
         }
@@ -609,8 +610,10 @@ public sealed class App : Application
             });
         }
 
+        // The pill already shows each tool's usage beside the tray, so the tray icon is just the app's.
         IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
-        _Tray.Icon = RingView.RenderIcon(allWarn
+        _Tray.Icon = RingView.RenderIcon(_PillInTaskbar ? RingView.CreateAppIcon()
+            : allWarn
             ? RingView.CreateWarning(RingView.ICON_PX, mono)
             : RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor)));
         _Tray.ToolTipText = string.Join("\n", trayTips);
