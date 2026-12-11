@@ -42,6 +42,9 @@ public static class Program
 
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
+
+            // Avalonia asks macOS for a Dock icon unless told otherwise, which the bundle's LSUIElement cannot undo.
+            .With(new MacOSPlatformOptions { ShowInDock = false })
             .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
@@ -157,6 +160,9 @@ public sealed class App : Application
     private static readonly TimeSpan RENDER_INTERVAL = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan UPDATE_CHECK_INTERVAL = TimeSpan.FromHours(12);
     private static readonly string HIDDEN_FILE = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiUsageWidget", "hidden-tools.txt");
+    private static readonly string SETTINGS_FILE = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AiUsageWidget", "settings.txt");
+    private const string MENU_BAR_KEY = "menu-bar";
+    private const string NOTCH_GAUGE_KEY = "notch-gauge";
 
     #endregion
 
@@ -166,6 +172,9 @@ public sealed class App : Application
     private readonly NativeMenuItem _UpdatedItem = new() { IsEnabled = false };
     private readonly NativeMenuItem _RefreshItem = new();
     private readonly NativeMenuItem _UpdateItem = new() { IsVisible = false };
+    private readonly NativeMenuItem _CardItem = new("Open usage card");
+    private readonly NativeMenuItem _GaugeItem = new("Show gauge under the notch") { ToggleType = NativeMenuItemToggleType.CheckBox, IsVisible = false };
+    private readonly NativeMenuItem _MenuBarItem = new("Show in menu bar") { ToggleType = NativeMenuItemToggleType.CheckBox, IsVisible = false };
 
     private readonly UsageProvider[] _Providers =
     {
@@ -199,8 +208,16 @@ public sealed class App : Application
     // Avalonia's input services and draws but never receives clicks.
     private Window _Pill = null!;
     private UsageFlyout _Flyout = null!;
+    private MacNotchHost? _Notch;
+    private NotchGeometry _NotchGeometry;
     private bool _Refreshing;
     private bool _PillInTaskbar;
+
+    /// <summary>True when the user turned the status icon off; only offered where the notch widget replaces it.</summary>
+    private bool _MenuBarHidden;
+
+    /// <summary>True to keep the gauge under the notch at all times; off by default, so the notch stays bare.</summary>
+    private bool _NotchGauge;
 
     #endregion
 
@@ -222,18 +239,7 @@ public sealed class App : Application
     {
         var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         LoadHidden();
-
-        if (OperatingSystem.IsMacOS())
-        {
-            // A macOS status item with a menu never reports clicks, so it gets no menu and opens the card instead.
-            MacOSProperties.SetIsTemplateIcon(_Tray, true);
-        }
-        else
-        {
-            _Tray.Menu = BuildMenu(lifetime);
-        }
-
-        TrayIcon.SetIcons(this, new TrayIcons { _Tray });
+        LoadSettings();
 
         _Pill = new Window
         {
@@ -265,6 +271,21 @@ public sealed class App : Application
 
         bool trayOnly = lifetime.Args?.Contains("--tray-only") ?? false;
         _PillInTaskbar = !trayOnly && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+
+        // Both have to be settled before the first render: the pill decides what the tray icon shows, and the notch
+        // decides whether there is a gauge to fill and which choices the menu offers.
+        StartNotch();
+
+        if (OperatingSystem.IsMacOS())
+        {
+            MacOSProperties.SetIsTemplateIcon(_Tray, true);
+        }
+
+        // A macOS status item with a menu reports no clicks, so the menu carries Open usage card rather than the
+        // click doing it. Built after the notch, so it knows whether the notch widget is there to offer its choices.
+        _Tray.Menu = BuildMenu(lifetime);
+        TrayIcon.SetIcons(this, new TrayIcons { _Tray });
+
         Render();
         if (_PillInTaskbar && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
@@ -278,6 +299,34 @@ public sealed class App : Application
         _ = CheckForUpdateAsync();
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>
+    /// Hangs the widget from the notch, on a Mac that has one. Macs without a notch, and every other platform, are
+    /// left with the status icon alone.
+    /// </summary>
+    private void StartNotch()
+    {
+        if (!OperatingSystem.IsMacOS() || (MacNotchHost.Measure() is not NotchGeometry notch))
+        {
+            return;
+        }
+
+        _NotchGeometry = notch;
+        var window = new Window
+        {
+            SystemDecorations = SystemDecorations.None,
+            Background = Brushes.Transparent,
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Topmost = true,
+            CanResize = false,
+        };
+
+        _Notch = new MacNotchHost(window, notch);
+        _Notch.ExpandedChanged += (_, _) => Render();
+        _Notch.Start();
     }
 
     /// <summary>
@@ -309,6 +358,8 @@ public sealed class App : Application
         menu.Items.Add(_UpdatedItem);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(_RefreshItem);
+        _CardItem.Click += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), Shown());
+        menu.Items.Add(_CardItem);
         foreach (UsageProvider provider in _Providers)
         {
             menu.Items.Add(provider.CopyItem);
@@ -326,6 +377,23 @@ public sealed class App : Application
             menu.Items.Add(provider.ShowItem);
         }
 
+        // Only where the notch widget can stand in for the status icon may the status icon be turned off.
+        _GaugeItem.IsVisible = _Notch is not null;
+        _MenuBarItem.IsVisible = _Notch is not null;
+        _GaugeItem.Click += (_, _) =>
+        {
+            _NotchGauge = !_NotchGauge;
+            SaveSettings();
+            Render();
+        };
+        _MenuBarItem.Click += (_, _) =>
+        {
+            _MenuBarHidden = !_MenuBarHidden;
+            SaveSettings();
+            Render();
+        };
+        menu.Items.Add(_GaugeItem);
+        menu.Items.Add(_MenuBarItem);
 
         if (OperatingSystem.IsWindows())
         {
@@ -349,6 +417,169 @@ public sealed class App : Application
     }
 
     /// <summary>
+    /// Builds the ··· button for the notch panel: the full card, a refresh, the same choices the status icon's menu
+    /// offers elsewhere, and Quit. The notch panel is the only way in once the status icon is turned off, so
+    /// everything needed to undo that lives here.
+    /// </summary>
+    private Control BuildNotchMenu()
+    {
+        var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        var menu = new MenuFlyout
+        {
+            Items =
+            {
+                new MenuItem { Header = $"AI Usage Widget {UpdateCheck.CurrentVersion()}", IsEnabled = false },
+                new Separator(),
+            },
+        };
+
+        var card = new MenuItem { Header = "Open usage card" };
+        card.Click += (_, _) => _Flyout.Toggle(NotchAnchor(), Shown());
+        menu.Items.Add(card);
+
+        var refresh = new MenuItem { Header = "Refresh now" };
+        refresh.Click += async (_, _) => await RefreshAsync();
+        menu.Items.Add(refresh);
+        menu.Items.Add(new Separator());
+
+        foreach (UsageProvider provider in _Providers)
+        {
+            var show = new MenuItem
+            {
+                Header = $"Show {provider.Name}",
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = !provider.Hidden,
+                IsEnabled = provider.Hidden || (_Providers.Count(p => !p.Hidden) > 1),
+            };
+            show.Click += async (_, _) => await ToggleShownAsync(provider);
+            menu.Items.Add(show);
+        }
+
+        var gauge = new MenuItem { Header = "Show gauge under the notch", ToggleType = MenuItemToggleType.CheckBox, IsChecked = _NotchGauge };
+        gauge.Click += (_, _) =>
+        {
+            _NotchGauge = !_NotchGauge;
+            SaveSettings();
+            Render();
+        };
+        menu.Items.Add(gauge);
+
+        var statusIcon = new MenuItem { Header = "Show in menu bar", ToggleType = MenuItemToggleType.CheckBox, IsChecked = !_MenuBarHidden };
+        statusIcon.Click += (_, _) =>
+        {
+            _MenuBarHidden = !_MenuBarHidden;
+            SaveSettings();
+            Render();
+        };
+        menu.Items.Add(statusIcon);
+
+        menu.Items.Add(new Separator());
+        var quit = new MenuItem { Header = "Quit" };
+        quit.Click += (_, _) => lifetime.Shutdown();
+        menu.Items.Add(quit);
+
+        // The menu stands outside the panel, which would otherwise fold up underneath it.
+        menu.Opened += (_, _) => HoldNotchOpen(true);
+        menu.Closed += (_, _) => HoldNotchOpen(false);
+
+        var button = new Button
+        {
+            Content = new TextBlock { Text = "···", FontWeight = FontWeight.Bold, Foreground = Brushes.White, Margin = new Thickness(0, -6, 0, 0) },
+            Width = 24,
+            Height = 18,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Flyout = menu,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(button, "More options");
+        return button;
+    }
+
+    /// <summary>
+    /// Holds the notch panel open, or lets it fold up again.
+    /// </summary>
+    /// <param name="hold">True while the panel's menu is up.</param>
+    private void HoldNotchOpen(bool hold)
+    {
+        if (!OperatingSystem.IsMacOS() || (_Notch is null))
+        {
+            return;
+        }
+
+        _Notch.KeepOpen = hold;
+        if (hold)
+        {
+            // The menu's own window appears a moment after this, so it is lifted now and again once it is there.
+            MacNotchHost.RaiseOwnWindows();
+            DispatcherTimer.RunOnce(MacNotchHost.RaiseOwnWindows, TimeSpan.FromMilliseconds(60));
+        }
+    }
+
+    /// <summary>
+    /// The notch's rectangle, which the usage card opens beneath when it is asked for from there.
+    /// </summary>
+    private PixelRect NotchAnchor()
+    {
+        int menuBar = _Pill.Screens.Primary?.WorkingArea.Y ?? 39;
+        return new PixelRect((int)_NotchGeometry.Left, 0, (int)_NotchGeometry.Width, menuBar);
+    }
+
+    /// <summary>
+    /// Restores the choices kept outside the list of hidden tools.
+    /// </summary>
+    private void LoadSettings()
+    {
+        try
+        {
+            foreach (string line in File.ReadAllLines(SETTINGS_FILE))
+            {
+                string[] parts = line.Split('=', 2);
+                if (parts.Length != 2)
+                {
+                    continue;
+                }
+
+                bool on = parts[1].Trim() == "on";
+                if (parts[0].Trim() == MENU_BAR_KEY)
+                {
+                    _MenuBarHidden = !on;
+                }
+                else if (parts[0].Trim() == NOTCH_GAUGE_KEY)
+                {
+                    _NotchGauge = on;
+                }
+            }
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException))
+        {
+            // No saved choice yet: the status icon shows and the notch stays bare.
+        }
+    }
+
+    /// <summary>
+    /// Writes those choices back.
+    /// </summary>
+    private void SaveSettings()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SETTINGS_FILE)!);
+            File.WriteAllLines(SETTINGS_FILE, new[]
+            {
+                $"{MENU_BAR_KEY}={(_MenuBarHidden ? "off" : "on")}",
+                $"{NOTCH_GAUGE_KEY}={(_NotchGauge ? "on" : "off")}",
+            });
+        }
+        catch (Exception ex) when ((ex is IOException) || (ex is UnauthorizedAccessException))
+        {
+            // The choice still holds until the app closes.
+        }
+    }
+
+    /// <summary>
     /// Reads fresh figures from every tool at once and redraws. Skips if a read is already running.
     /// </summary>
     private async Task RefreshAsync()
@@ -359,6 +590,7 @@ public sealed class App : Application
         }
 
         _Refreshing = true;
+        double?[] before = _Providers.Select(p => p.Usage.Problem is null ? p.Usage.SessionPercent : (double?)null).ToArray();
         try
         {
             await Task.WhenAll(_Providers.Where(p => !p.Hidden).Select(async provider =>
@@ -370,11 +602,45 @@ public sealed class App : Application
                 }
             }));
 
+            NoticeChanges(before);
             Render();
         }
         finally
         {
             _Refreshing = false;
+        }
+    }
+
+    /// <summary>
+    /// Opens the notch panel for a moment when a figure has changed in a way worth seeing: a session that has just
+    /// passed 80%, or one that has just reset. Ordinary creep is left to the hairline.
+    /// </summary>
+    /// <param name="before">Each tool's session percentage before this read, or null when it had none.</param>
+    private void NoticeChanges(double?[] before)
+    {
+        // The analyzer needs the platform named here; _Notch only ever exists on macOS.
+        if ((_Notch is null) || !OperatingSystem.IsMacOS())
+        {
+            return;
+        }
+
+        for (int i = 0; i < _Providers.Length; i++)
+        {
+            UsageSnapshot usage = _Providers[i].Usage;
+            if ((before[i] is not double was) || (usage.Problem is not null))
+            {
+                continue;
+            }
+
+            bool passedWarning = (was < RingView.APPROACHING_PERCENT) && (usage.SessionPercent >= RingView.APPROACHING_PERCENT);
+
+            // A session reset is the only thing that drops the figure sharply.
+            bool justReset = usage.SessionPercent < (was - 20);
+            if (passedWarning || justReset)
+            {
+                _Notch.Glance();
+                return;
+            }
         }
     }
 
@@ -610,12 +876,28 @@ public sealed class App : Application
             });
         }
 
-        // The pill already shows each tool's usage beside the tray, so the tray icon is just the app's.
         IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
-        _Tray.Icon = RingView.RenderIcon(_PillInTaskbar ? RingView.CreateAppIcon()
-            : allWarn
-            ? RingView.CreateWarning(RingView.ICON_PX, mono)
-            : RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor)));
+        Control trayIcon;
+        if (_PillInTaskbar)
+        {
+            // The pill already shows each tool's usage beside the tray, so the tray icon is just the app's.
+            trayIcon = RingView.CreateAppIcon();
+        }
+        else if (allWarn)
+        {
+            trayIcon = RingView.CreateWarning(RingView.ICON_PX, mono);
+        }
+        else if ((mono is not null) && (highest is not null))
+        {
+            // On a Mac without a notch the menu bar is the only place usage shows, so it carries the figure itself.
+            trayIcon = RingView.CreateFigure(RingView.ICON_PX, highest.Value, mono, mono);
+        }
+        else
+        {
+            trayIcon = RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor));
+        }
+
+        _Tray.Icon = RingView.RenderIcon(trayIcon);
         _Tray.ToolTipText = string.Join("\n", trayTips);
         _UpdatedItem.Header = UsageFlyout.FormatUpdated(UsageFlyout.LastUpdated(shown));
         _UpdatedItem.IsVisible = !allWarn;
@@ -637,6 +919,20 @@ public sealed class App : Application
         };
         string updateLine = update is null ? "" : $"\nVersion {update.Version} is available";
         ToolTip.SetTip(_Pill, string.Join("\n", pillTips) + updateLine);
+
+        // Only a notch widget can stand in for the status icon, so only then may it be turned off.
+        _Tray.IsVisible = (_Notch is null) || !_MenuBarHidden;
+
+        // Rebuilding the panel under its own open menu would close it.
+        _GaugeItem.IsChecked = _NotchGauge;
+        _MenuBarItem.IsChecked = !_MenuBarHidden;
+
+        // Rebuilding the panel under its own open menu would close it.
+        if (OperatingSystem.IsMacOS() && (_Notch is not null) && !_Notch.KeepOpen)
+        {
+            _Notch.AlwaysShowGauge = _NotchGauge;
+            _Notch.SetContent(NotchView.CreateHairline(shown, _NotchGeometry.Width), NotchView.CreatePanel(shown, BuildNotchMenu()));
+        }
 
         if (_Flyout?.IsVisible == true)
         {
