@@ -17,16 +17,13 @@ public sealed class WinTaskbarHost
 
     private const uint ABM_GETTASKBARPOS = 5;
     private const int GWL_STYLE = -16;
+    private const int GWLP_HWNDPARENT = -8;
     private const long WS_CHILD = 0x40000000;
     private const long WS_POPUP = 0x80000000;
     private const uint SWP_NOSIZE = 0x0001;
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const int MARGIN_PX = 8;
-    private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
-    private const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
-    private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
-    private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
@@ -38,9 +35,6 @@ public sealed class WinTaskbarHost
     private readonly bool _ParentToTaskbar;
     private IntPtr _Hwnd;
     private IntPtr _Taskbar;
-    private WinEventProc? _OnWinEvent;
-    private readonly DispatcherTimer _RaiseTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private DateTime _RaiseUntil;
 
     #endregion
 
@@ -82,6 +76,10 @@ public sealed class WinTaskbarHost
             SetWindowLongPtr(_Hwnd, GWL_STYLE, new IntPtr((style & ~WS_POPUP) | WS_CHILD));
             SetParent(_Hwnd, _Taskbar);
         }
+        else
+        {
+            OwnByTaskbar();
+        }
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Update();
@@ -98,36 +96,16 @@ public sealed class WinTaskbarHost
                 Update();
             }
         };
-
-        if (!_ParentToTaskbar)
-        {
-            // The taskbar lifts itself above us a moment after focus changes or a window minimizes or restores, so re-raise for a short burst.
-            _OnWinEvent = (_, winEvent, _, _, _, _, _) =>
-            {
-                if (winEvent is EVENT_SYSTEM_FOREGROUND or EVENT_SYSTEM_MINIMIZESTART or EVENT_SYSTEM_MINIMIZEEND)
-                {
-                    _RaiseUntil = DateTime.UtcNow.AddSeconds(1);
-                    _RaiseTimer.Start();
-                }
-            };
-            _RaiseTimer.Tick += (_, _) =>
-            {
-                RaiseAboveTaskbar();
-                if (DateTime.UtcNow > _RaiseUntil)
-                {
-                    _RaiseTimer.Stop();
-                }
-            };
-            SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
-        }
     }
 
     /// <summary>
-    /// Puts the pill back above the taskbar, which raises itself when clicked or when windows change state.
+    /// Makes the taskbar the pill's owner. Windows keeps an owned window above its owner in the same step that
+    /// raises the owner, so the taskbar, which raises itself when a window maximizes or minimizes, never covers the
+    /// pill even for a frame.
     /// </summary>
-    private void RaiseAboveTaskbar()
+    private void OwnByTaskbar()
     {
-        SetWindowPos(_Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowLongPtr(_Hwnd, GWLP_HWNDPARENT, _Taskbar);
     }
 
     /// <summary>
@@ -143,10 +121,17 @@ public sealed class WinTaskbarHost
 
         // Explorer restarted: the taskbar has a new handle.
         IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
-        if (_ParentToTaskbar && (taskbar != _Taskbar))
+        if ((taskbar != _Taskbar) && (_Hwnd != IntPtr.Zero))
         {
             _Taskbar = taskbar;
-            SetParent(_Hwnd, _Taskbar);
+            if (_ParentToTaskbar)
+            {
+                SetParent(_Hwnd, _Taskbar);
+            }
+            else
+            {
+                OwnByTaskbar();
+            }
         }
 
         RECT bar = data.rc;
@@ -168,7 +153,7 @@ public sealed class WinTaskbarHost
         }
 
         _Pill.IsVisible = !IsFullScreenAppRunning();
-        RaiseAboveTaskbar();
+        SetWindowPos(_Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     /// <summary>
@@ -223,11 +208,6 @@ public sealed class WinTaskbarHost
         public RECT rc;
         public IntPtr lParam;
     }
-
-    private delegate void WinEventProc(IntPtr hook, uint winEvent, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc callback, uint process, uint thread, uint flags);
 
     [DllImport("shell32.dll")]
     private static extern UIntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
