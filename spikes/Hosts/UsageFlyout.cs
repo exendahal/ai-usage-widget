@@ -74,7 +74,6 @@ public sealed class UsageFlyout : Window
         ShowInTaskbar = false;
         Topmost = true;
         CanResize = false;
-        SizeToContent = SizeToContent.WidthAndHeight;
         Deactivated += (_, _) => HideCard();
         KeyDown += (_, e) =>
         {
@@ -190,8 +189,14 @@ public sealed class UsageFlyout : Window
             return;
         }
 
+        // Sized here rather than by SizeToContent, which first shows the window at a default size and then grows it,
+        // so the card appeared cut off for a moment. The templates must be applied first for the size to be exact.
+        ApplyTemplate();
+        Presenter?.UpdateChild();
         ((Control)Content!).Measure(Size.Infinity);
         Size size = ((Control)Content).DesiredSize;
+        Width = size.Width;
+        Height = size.Height;
         int width = (int)(size.Width * screen.Scaling);
         int height = (int)(size.Height * screen.Scaling);
         PixelRect work = screen.WorkingArea;
