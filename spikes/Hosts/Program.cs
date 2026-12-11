@@ -876,12 +876,28 @@ public sealed class App : Application
             });
         }
 
-        // The pill already shows each tool's usage beside the tray, so the tray icon is just the app's.
         IBrush? mono = OperatingSystem.IsMacOS() ? Brushes.Black : null;
-        _Tray.Icon = RingView.RenderIcon(_PillInTaskbar ? RingView.CreateAppIcon()
-            : allWarn
-            ? RingView.CreateWarning(RingView.ICON_PX, mono)
-            : RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor)));
+        Control trayIcon;
+        if (_PillInTaskbar)
+        {
+            // The pill already shows each tool's usage beside the tray, so the tray icon is just the app's.
+            trayIcon = RingView.CreateAppIcon();
+        }
+        else if (allWarn)
+        {
+            trayIcon = RingView.CreateWarning(RingView.ICON_PX, mono);
+        }
+        else if ((mono is not null) && (highest is not null))
+        {
+            // On a Mac without a notch the menu bar is the only place usage shows, so it carries the figure itself.
+            trayIcon = RingView.CreateFigure(RingView.ICON_PX, highest.Value, mono, mono);
+        }
+        else
+        {
+            trayIcon = RingView.Create(RingView.ICON_PX, highest ?? 0, highest is not null, mono ?? foreground, mono ?? RingView.AccentFor(highest ?? 0, highestColor));
+        }
+
+        _Tray.Icon = RingView.RenderIcon(trayIcon);
         _Tray.ToolTipText = string.Join("\n", trayTips);
         _UpdatedItem.Header = UsageFlyout.FormatUpdated(UsageFlyout.LastUpdated(shown));
         _UpdatedItem.IsVisible = !allWarn;

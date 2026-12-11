@@ -30,7 +30,7 @@ neither arrives by accident.
 - The panel's ··· menu opens the full usage card, refreshes the figures, chooses which tools to show, and quits.
 - **Show gauge under the notch**, in that menu, keeps the gauge hanging there at all times. Either way nothing but
   the open panel takes a click, so what it covers is never harder to reach.
-- **Show in menu bar**, also there, turns the menu bar ring off when the notch is the only place you want it.
+- **Show in menu bar**, also there, turns the menu bar figure off when the notch is the only place you want it.
 - It gets out of the way with the menu bar, so full-screen apps, games and presentations are left alone.
 
 **The card** opens when you click the pill, the tray icon on Windows or the menu bar icon on macOS. For each tool it shows:
@@ -41,7 +41,7 @@ neither arrives by accident.
 
 At the bottom it says when the figures were last updated, and the top has a Refresh button. Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
 
-**The tray, menu bar or panel icon** shows a ring with a session percentage inside: that of whichever tool is closest to its limit. On macOS it is black and white so it fits the menu bar. Its menu lists each tool's session and weekly figures, with Open usage card, Refresh now, a link to each usage page, which tools to show and Quit — plus Start at login on Windows, and the notch choices on a Mac that has a notch.
+**The tray, menu bar or panel icon** shows the session percentage of whichever tool is closest to its limit: a ring with the figure inside it on Windows and Linux, and on macOS the figure itself over a thin bar, in black and white so it sits with the other menu bar items. A Mac gives a status item a square slot and shrinks the icon to fit, which left the figure inside the ring too small to read. Its menu lists each tool's session and weekly figures, with Open usage card, Refresh now, a link to each usage page, which tools to show and Quit — plus Start at login on Windows, and the notch choices on a Mac that has a notch.
 
 **When something needs your attention**, such as Codex not being signed in, that tool's ring changes to an amber warning triangle. The card and the menu say what is wrong and what to do, with a button to copy the command and a Check now button.
 
@@ -129,8 +129,8 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
    ```
 
    Instead of `xattr`, you can try to open it once and then choose **Open Anyway** in System Settings › Privacy & Security.
-3. Double-click the app. It has no Dock icon and no window: a ring appears in the menu bar, and on a MacBook with
-   a notch you can rest the pointer on the notch for the figures. Click the ring for its menu, which has Open usage
+3. Double-click the app. It has no Dock icon and no window: the figure appears in the menu bar, and on a MacBook
+   with a notch you can rest the pointer on the notch for the figures. Click it for its menu, which has Open usage
    card and Quit.
 
 Starting at login is not built in yet on macOS. To remove it, quit and delete the folder.

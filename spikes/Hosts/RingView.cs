@@ -17,6 +17,9 @@ public static class RingView
     public const int ICON_PX = 32;
     public const double APPROACHING_PERCENT = 80;
     private const string WARNING_COLOR = "#E0A100";
+    private const double FIGURE_SCALE = 0.72;
+    private const double FIGURE_WIDE_SCALE = 0.5;
+    private const double FIGURE_BAR_HEIGHT = 3;
     public const string CLAUDE_COLOR = "#D97757";
     public const string CODEX_COLOR = "#7B6CF6";
 
@@ -135,6 +138,53 @@ public static class RingView
                 },
             },
         };
+    }
+
+    /// <summary>
+    /// Builds the macOS menu bar icon: the figure big enough to read, over a thin bar for the fraction. Avalonia gives
+    /// a status item a square slot and scales the icon to fit it, so a figure inside the ring comes out too small to
+    /// read, and there is no room beside the ring to write it out.
+    /// </summary>
+    /// <param name="size">Side of the square, in pixels.</param>
+    /// <param name="percent">The figure to show.</param>
+    /// <param name="foreground">Brush for the figure; black for a template icon.</param>
+    /// <param name="accent">Brush for the filled part of the bar.</param>
+    public static Control CreateFigure(double size, double percent, IBrush foreground, IBrush? accent = null)
+    {
+        accent ??= AccentFor(percent);
+        string number = $"{percent:0}";
+        var grid = new Grid { Width = size, Height = size };
+
+        // ClearType leaves colored fringes when text is drawn onto a transparent bitmap.
+        RenderOptions.SetTextRenderingMode(grid, TextRenderingMode.Antialias);
+        grid.Children.Add(new TextBlock
+        {
+            Text = number,
+            FontSize = size * (number.Length > 2 ? FIGURE_WIDE_SCALE : FIGURE_SCALE),
+            FontWeight = FontWeight.Bold,
+            Foreground = foreground,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+        });
+
+        grid.Children.Add(new Rectangle
+        {
+            Height = FIGURE_BAR_HEIGHT,
+            Fill = new SolidColorBrush(Color.Parse("#66808080")),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Bottom,
+        });
+
+        grid.Children.Add(new Rectangle
+        {
+            Height = FIGURE_BAR_HEIGHT,
+            Width = size * Math.Clamp(percent, 0, 100) / 100,
+            Fill = accent,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+        });
+
+        return grid;
     }
 
     /// <summary>
