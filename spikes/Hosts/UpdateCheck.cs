@@ -144,7 +144,10 @@ public static class UpdateCheck
             }
 
             // Copies installed before the rename are still called ClaudeUsageWidget; the update keeps that file name.
-            string fresh = Path.Combine(extracted, APP_NAME, APP_NAME + (OperatingSystem.IsWindows() ? ".exe" : ""));
+            // On macOS the release holds an .app bundle, and only the program inside it is swapped.
+            string fresh = OperatingSystem.IsMacOS()
+                ? Path.Combine(extracted, APP_NAME + ".app", "Contents", "MacOS", APP_NAME)
+                : Path.Combine(extracted, APP_NAME, APP_NAME + (OperatingSystem.IsWindows() ? ".exe" : ""));
             if (!File.Exists(fresh))
             {
                 return false;
