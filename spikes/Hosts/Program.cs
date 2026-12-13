@@ -253,7 +253,7 @@ public sealed class App : Application
             SizeToContent = SizeToContent.WidthAndHeight,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
-        _Flyout = new UsageFlyout(RefreshAsync, InstallUpdateAsync, () => lifetime.Shutdown(), _Providers, ToggleShownAsync);
+        _Flyout = new UsageFlyout(RefreshNowAsync, InstallUpdateAsync, () => lifetime.Shutdown(), _Providers, ToggleShownAsync);
         _Pill.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(_Pill).Properties.IsLeftButtonPressed)
@@ -264,7 +264,7 @@ public sealed class App : Application
 
         var pillRefresh = new MenuItem { Header = "Refresh now" };
         var pillQuit = new MenuItem { Header = "Quit" };
-        pillRefresh.Click += async (_, _) => await RefreshAsync();
+        pillRefresh.Click += async (_, _) => await RefreshNowAsync();
         pillQuit.Click += (_, _) => lifetime.Shutdown();
         _Pill.ContextMenu = new ContextMenu { Items = { pillRefresh, pillQuit } };
         _Tray.Clicked += (_, _) => _Flyout.Toggle(_Pill.IsVisible ? PillRect() : TrayCorner(), Shown());
@@ -337,7 +337,7 @@ public sealed class App : Application
     private NativeMenu BuildMenu(IClassicDesktopStyleApplicationLifetime lifetime)
     {
         var quitItem = new NativeMenuItem("Quit");
-        _RefreshItem.Click += async (_, _) => await RefreshAsync();
+        _RefreshItem.Click += async (_, _) => await RefreshNowAsync();
         quitItem.Click += (_, _) => lifetime.Shutdown();
         _UpdateItem.Click += async (_, _) => await InstallUpdateAsync();
 
@@ -438,7 +438,7 @@ public sealed class App : Application
         menu.Items.Add(card);
 
         var refresh = new MenuItem { Header = "Refresh now" };
-        refresh.Click += async (_, _) => await RefreshAsync();
+        refresh.Click += async (_, _) => await RefreshNowAsync();
         menu.Items.Add(refresh);
         menu.Items.Add(new Separator());
 
@@ -578,6 +578,11 @@ public sealed class App : Application
             // The choice still holds until the app closes.
         }
     }
+
+    /// <summary>
+    /// Refresh the user asked for: reads usage and also looks for a newer release, which the timer only does twice a day.
+    /// </summary>
+    private Task RefreshNowAsync() => Task.WhenAll(RefreshAsync(), CheckForUpdateAsync());
 
     /// <summary>
     /// Reads fresh figures from every tool at once and redraws. Skips if a read is already running.

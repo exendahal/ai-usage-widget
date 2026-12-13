@@ -304,13 +304,13 @@ public sealed class UsageFlyout : Window
         }
         else if (several)
         {
-            body.Children.Add(new TextBlock { Text = FormatUpdated(LastUpdated(providers)), FontSize = 12, Opacity = 0.7, Foreground = foreground });
+            body.Children.Add(new TextBlock { Text = $"{FormatUpdated(LastUpdated(providers))} · v{UpdateCheck.CurrentVersion()}", FontSize = 12, Opacity = 0.7, Foreground = foreground });
         }
         else
         {
             var settings = new Button { Content = "Open usage settings", Padding = new Thickness(10, 4) };
             settings.Click += async (_, _) => await Launcher.LaunchUriAsync(new Uri(providers[0].SettingsUrl));
-            body.Children.Add(Footer(FormatUpdated(LastUpdated(providers)), settings, foreground));
+            body.Children.Add(Footer($"{FormatUpdated(LastUpdated(providers))} · v{UpdateCheck.CurrentVersion()}", settings, foreground));
         }
 
         if (AvailableUpdate is AvailableUpdate update)

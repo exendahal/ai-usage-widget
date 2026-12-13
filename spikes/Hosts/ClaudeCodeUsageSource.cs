@@ -37,7 +37,7 @@ public static class ClaudeCodeUsageSource
     private const int TIMEOUT_SECONDS = 30;
 
     private static readonly Regex LIMIT_LINE = new(
-        @"^Current (?<name>session|week \((?<scope>[^)]+)\)): (?<pct>\d+(?:\.\d+)?)% used(?: · resets (?<when>.+?) \((?<tz>[^)]+)\))?\s*$",
+        @"^Current (?<name>session|week \((?<scope>[^)]+)\)): (?<pct>\d+(?:\.\d+)?)% used(?:.*? · resets(?<when>.+?) \((?<tz>[^)]+)\))?\s*$",
         RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private static readonly string[] WHEN_FORMATS = { "MMM d, h:mmtt", "MMM d, htt", "h:mmtt", "htt" };
@@ -222,7 +222,7 @@ public static class ClaudeCodeUsageSource
         string sample = JsonSerializer.Serialize(new
         {
             result = "You are currently using your subscription to power your Claude Code usage\n\n"
-                + "Current session: 14% used · resets Nov 30, 9:34pm (Asia/Kathmandu)\n"
+                + "Current session: 14% used · 2h 3m of 5h · resets Nov 30, 9:34pm (Asia/Kathmandu)\n"
                 + "Current week (all models): 59% used · resets Dec 4, 3:44pm (Asia/Kathmandu)\n",
         });
 
