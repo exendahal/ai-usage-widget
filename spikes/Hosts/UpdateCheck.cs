@@ -34,6 +34,10 @@ public static class UpdateCheck
     private const string APP_NAME = "AiUsageWidget";
     private const string RELEASES_URL = "https://api.github.com/repos/exendahal/ai-usage-widget/releases?per_page=20";
 
+    // Release downloads are not under the API's 60-an-hour limit, which a shared office address runs out of.
+    private const string LATEST_URL = "https://github.com/exendahal/ai-usage-widget/releases/latest/download/latest.json";
+    private const string DOWNLOAD_URL = "https://github.com/exendahal/ai-usage-widget/releases/download/";
+
     // GitHub's API rejects requests without a User-Agent.
     private static readonly HttpClient HTTP = new()
     {
@@ -64,6 +68,19 @@ public static class UpdateCheck
         {
             string current = CurrentVersion();
             bool onPreRelease = current.Contains('-');
+
+            // The latest.json link skips pre-releases, and releases before 1.3.0 have no latest.json: both use the API.
+            if (!onPreRelease)
+            {
+                try
+                {
+                    return ParseLatest(await HTTP.GetStringAsync(LATEST_URL, cancellationToken), current);
+                }
+                catch (Exception ex) when (IsCheckFailure(ex))
+                {
+                }
+            }
+
             AvailableUpdate? best = null;
 
             using JsonDocument doc = JsonDocument.Parse(await HTTP.GetStringAsync(RELEASES_URL, cancellationToken));
@@ -84,10 +101,47 @@ public static class UpdateCheck
 
             return best;
         }
-        catch (Exception ex) when ((ex is HttpRequestException) || (ex is TaskCanceledException) || (ex is JsonException) || (ex is KeyNotFoundException) || (ex is InvalidOperationException))
+        catch (Exception ex) when (IsCheckFailure(ex))
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reads the latest.json a release carries: the update it offers, or null when this build is as new.
+    /// </summary>
+    /// <param name="json">The file, as {"version", "url", "assets": {name: "sha256:…"}}.</param>
+    /// <param name="current">The running build's version.</param>
+    private static AvailableUpdate? ParseLatest(string json, string current)
+    {
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+        string version = (root.GetProperty("version").GetString() ?? "").TrimStart('v');
+        if (!IsNewer(version, current))
+        {
+            return null;
+        }
+
+        string url = root.GetProperty("url").GetString() ?? "";
+        string? prefix = AssetPrefix();
+        foreach (JsonProperty asset in root.GetProperty("assets").EnumerateObject())
+        {
+            if ((prefix is not null) && asset.Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return new AvailableUpdate(version, url, $"{DOWNLOAD_URL}v{version}/{asset.Name}", asset.Value.GetString());
+            }
+        }
+
+        return new AvailableUpdate(version, url);
+    }
+
+    /// <summary>
+    /// Failures that mean "no answer", such as offline, refused or a malformed reply.
+    /// </summary>
+    /// <param name="ex">The exception thrown while checking.</param>
+    private static bool IsCheckFailure(Exception ex)
+    {
+        return (ex is HttpRequestException) || (ex is TaskCanceledException) || (ex is JsonException) || (ex is KeyNotFoundException) || (ex is InvalidOperationException);
     }
 
     /// <summary>
@@ -207,21 +261,15 @@ public static class UpdateCheck
     /// <param name="release">One release from GitHub's API.</param>
     private static (string? Url, string? Digest) FindAsset(JsonElement release)
     {
-        string? os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : null;
-        string? arch = RuntimeInformation.OSArchitecture switch
-        {
-            Architecture.X64 => "x64",
-            Architecture.Arm64 => "arm64",
-            _ => null,
-        };
-        if ((os is null) || (arch is null) || !release.TryGetProperty("assets", out JsonElement assets))
+        string? prefix = AssetPrefix();
+        if ((prefix is null) || !release.TryGetProperty("assets", out JsonElement assets))
         {
             return (null, null);
         }
 
         foreach (JsonElement asset in assets.EnumerateArray())
         {
-            if ((asset.GetProperty("name").GetString() ?? "").StartsWith($"{APP_NAME}-{os}-{arch}-", StringComparison.Ordinal))
+            if ((asset.GetProperty("name").GetString() ?? "").StartsWith(prefix, StringComparison.Ordinal))
             {
                 string? digest = asset.TryGetProperty("digest", out JsonElement d) && (d.ValueKind == JsonValueKind.String) ? d.GetString() : null;
                 return (asset.GetProperty("browser_download_url").GetString(), digest);
@@ -229,6 +277,21 @@ public static class UpdateCheck
         }
 
         return (null, null);
+    }
+
+    /// <summary>
+    /// Start of this platform's download name, such as "AiUsageWidget-windows-x64-", or null on one with no build.
+    /// </summary>
+    private static string? AssetPrefix()
+    {
+        string? os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : OperatingSystem.IsLinux() ? "linux" : null;
+        string? arch = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null,
+        };
+        return (os is null) || (arch is null) ? null : $"{APP_NAME}-{os}-{arch}-";
     }
 
     /// <summary>
@@ -306,6 +369,13 @@ public static class UpdateCheck
             {
                 throw new InvalidOperationException($"Self-test failed: {candidate} newer than {current} should be {expected}");
             }
+        }
+
+        string latest = $$$"""{"version":"1.3.0","url":"u","assets":{"{{{AssetPrefix()}}}1.3.0.zip":"sha256:ab"}}""";
+        AvailableUpdate? update = ParseLatest(latest, "1.2.0");
+        if ((update?.AssetUrl != $"{DOWNLOAD_URL}v1.3.0/{AssetPrefix()}1.3.0.zip") || (update.AssetDigest != "sha256:ab") || (ParseLatest(latest, "1.3.0") is not null))
+        {
+            throw new InvalidOperationException("Self-test failed: latest.json not read as expected");
         }
 
         Console.WriteLine("UpdateCheck self-test passed");
