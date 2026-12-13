@@ -19,6 +19,8 @@ The widget shows the plan limits of **Claude** (through Claude Code) and **Codex
 **The notch widget** (MacBooks with a notch) leaves the notch untouched until you ask, and opens in two steps so
 neither arrives by accident.
 
+<img src="docs/macos-notch.png" width="560" alt="Notch panel showing Claude's session and weekly usage">
+
 - Rest the pointer on the notch, and a slim gauge per tool hangs from its bottom edge, in the dead space under the
   camera housing.
 - Move down onto that gauge, and the panel drops with each tool's session and weekly figures and when they reset.
@@ -42,6 +44,10 @@ neither arrives by accident.
 At the bottom it says when the figures were last updated, and the top has a Refresh button. Close it with Esc, by clicking anywhere else, or by clicking the pill again. To quit the widget completely, choose Quit from the card's ··· menu.
 
 **The tray, menu bar or panel icon** shows the session percentage of whichever tool is closest to its limit: a ring with the figure inside it on Windows and Linux, and on macOS the figure itself over a thin bar, in black and white so it sits with the other menu bar items. A Mac gives a status item a square slot and shrinks the icon to fit, which left the figure inside the ring too small to read. Its menu lists each tool's session and weekly figures, with Open usage card, Refresh now, a link to each usage page, which tools to show and Quit — plus Start at login on Windows, and the notch choices on a Mac that has a notch.
+
+<img src="docs/macos-menu-bar.png" width="441" alt="Session percentage in the macOS menu bar">
+
+<img src="docs/macos-menu.png" width="322" alt="The menu bar icon's menu on macOS">
 
 **When something needs your attention**, such as Codex not being signed in, that tool's ring changes to an amber warning triangle. The card and the menu say what is wrong and what to do, with a button to copy the command and a Check now button.
 
