@@ -134,3 +134,74 @@ jobs:
             latest.json
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+
+  homebrew:
+    name: Update Homebrew tap
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: exendahal/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - name: Write cask and formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" -p latest.json -O "$RUNNER_TEMP/latest.json"
+          V="${GITHUB_REF_NAME#v}"
+          sha() { jq -er --arg n "AiUsageWidget-$1-$V.tar.gz" '.assets[$n] | sub("^sha256:"; "")' "$RUNNER_TEMP/latest.json"; }
+          MAC_ARM=$(sha macos-arm64)
+          MAC_X64=$(sha macos-x64)
+          LINUX_X64=$(sha linux-x64)
+          mkdir -p Casks Formula
+
+          cat > Casks/ai-usage-widget.rb <<EOF
+          cask "ai-usage-widget" do
+            arch arm: "arm64", intel: "x64"
+
+            version "$V"
+            sha256 arm:   "$MAC_ARM",
+                   intel: "$MAC_X64"
+
+            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version}/AiUsageWidget-macos-#{arch}-#{version}.tar.gz"
+            name "AI Usage Widget"
+            desc "Menu bar figure for Claude and Codex plan usage"
+            homepage "https://github.com/$GITHUB_REPOSITORY"
+
+            auto_updates true
+            app "AiUsageWidget.app"
+
+            # The build is unsigned; this is the step the README otherwise asks users to run by hand.
+            postflight do
+              system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/AiUsageWidget.app"]
+            end
+          end
+          EOF
+
+          cat > Formula/ai-usage-widget.rb <<EOF
+          class AiUsageWidget < Formula
+            desc "Tray widget for Claude and Codex plan usage"
+            homepage "https://github.com/$GITHUB_REPOSITORY"
+            version "$V"
+            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version}/AiUsageWidget-linux-x64-#{version}.tar.gz"
+            sha256 "$LINUX_X64"
+
+            depends_on arch: :x86_64
+            depends_on :linux
+
+            def install
+              bin.install "AiUsageWidget" => "ai-usage-widget"
+            end
+          end
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks Formula
+          git diff --cached --quiet || git commit -m "ai-usage-widget $V"
+          git push
