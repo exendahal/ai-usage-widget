@@ -102,7 +102,7 @@ If the widget can't read a tool's usage, it says so instead of showing an old or
 
 ## Install
 
-Download the file for your computer from the [Releases](https://github.com/exendahal/ai-usage-widget/releases) page:
+On macOS and Linux you can install it with Homebrew; see your system's section below. Otherwise, download the file for your computer from the [Releases](https://github.com/exendahal/ai-usage-widget/releases) page:
 
 | Computer | File |
 | --- | --- |
@@ -127,6 +127,16 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
 
 ### macOS
 
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask exendahal/tap/ai-usage-widget
+```
+
+This puts `AiUsageWidget.app` in your Applications folder and clears the "downloaded from the internet" flag for you, so go straight to step 3 below. The app updates itself as usual; to remove it, quit it and run `brew uninstall --cask ai-usage-widget`.
+
+Without Homebrew:
+
 1. Double-click the `.tar.gz` to extract it, and drag `AiUsageWidget.app` to your Applications folder.
 2. In Terminal, clear the "downloaded from the internet" flag, which would make macOS refuse to open it:
 
@@ -142,6 +152,17 @@ To remove it, turn off Start at login, choose Quit and delete the folder.
 Starting at login is not built in yet on macOS. To remove it, quit and delete the folder.
 
 ### Linux
+
+With [Homebrew](https://brew.sh) on x64:
+
+```sh
+brew install exendahal/tap/ai-usage-widget
+nohup ai-usage-widget >/dev/null 2>&1 &
+```
+
+Update it with `brew upgrade ai-usage-widget` rather than from the widget, so Homebrew keeps track of the version. To start it at login, use the `.desktop` file below with `Exec` set to the output of `echo $(brew --prefix)/bin/ai-usage-widget`. To remove it, choose Quit from its menu and run `brew uninstall ai-usage-widget`.
+
+Without Homebrew:
 
 1. Extract it into `~/.local/share`:
 
