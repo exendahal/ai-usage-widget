@@ -165,8 +165,11 @@ jobs:
             arch arm: "arm64", intel: "x64"
 
             version "$V"
-            sha256 arm:   "$MAC_ARM",
-                   intel: "$MAC_X64"
+            # Linux Homebrew loads every cask in a tap. Without a Linux value it fails to load, and
+            # that breaks brew uninstall of the formula of the same name.
+            sha256 arm:          "$MAC_ARM",
+                   intel:        "$MAC_X64",
+                   x86_64_linux: "$MAC_X64"
 
             url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version}/AiUsageWidget-macos-#{arch}-#{version}.tar.gz"
             name "AI Usage Widget"
@@ -187,8 +190,7 @@ jobs:
           class AiUsageWidget < Formula
             desc "Tray widget for Claude and Codex plan usage"
             homepage "https://github.com/$GITHUB_REPOSITORY"
-            version "$V"
-            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v#{version}/AiUsageWidget-linux-x64-#{version}.tar.gz"
+            url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/AiUsageWidget-linux-x64-$V.tar.gz"
             sha256 "$LINUX_X64"
 
             depends_on arch: :x86_64
